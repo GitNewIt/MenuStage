@@ -10,15 +10,16 @@
 //! ```
 
 use crate::model::config::{Config, ThemeMode};
-use crate::model::menu::{self, Flag, Icon, Kind, MenuItem, Position};
-use crate::model::scene::{Group, Scene};
+use crate::model::menu::{self, Flag, Icon, MenuItem, Position};
+use crate::model::scene::{COMMON_EXTENSIONS, Group, Sample, Scene, Subject};
+use crate::model::stage::{self, Row, Stage};
 use crate::model::{backup, guid, uwp};
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::theme::Theme;
 use crate::win32::{self, icon::IconCache};
 use gpui::{
     AnyElement, ClickEvent, ClipboardItem, Context, Div, Entity, Focusable, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, ScrollHandle,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, PathPromptOptions, Render, ScrollHandle,
     SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window,
     WindowControlArea, div, img, prelude::*, px, rgba,
 };
@@ -81,9 +82,12 @@ pub struct AppView {
     readonly: bool,
     group: Group,
     /// 每个大类最后停留的场景，切回来时恢复
-    scene: Scene,
     last_scene: [Scene; 2],
-    items: Vec<MenuItem>,
+    /// 当前右键的对象
+    subject: Subject,
+    stage: Stage,
+    /// 看过的菜单。读取真实菜单要一两秒，切回来时先显示上次的结果再后台更新
+    visited: Vec<(Subject, Stage)>,
     selected: Option<String>,
     loading: bool,
     /// 加载序号：快速切换场景时丢弃过时的结果
@@ -107,9 +111,10 @@ impl AppView {
             config,
             readonly,
             group: Group::Common,
-            scene: Scene::File,
             last_scene: [Scene::File, Scene::LnkFile],
-            items: Vec::new(),
+            subject: Subject { scene: Scene::File, sample: Sample::Extension(".txt") },
+            stage: Stage::default(),
+            visited: Vec::new(),
             selected: None,
             loading: false,
             generation: 0,
@@ -165,24 +170,23 @@ impl AppView {
 
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.generation += 1;
-        let (generation, scene) = (self.generation, self.scene);
+        let (generation, subject) = (self.generation, self.subject.clone());
         self.loading = true;
         cx.spawn(async move |this, cx| {
-            let items = cx
+            let query = subject.clone();
+            let stage = cx
                 .background_executor()
-                .spawn(async move { menu::load(scene) })
+                .spawn(async move { stage::load(&query) })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 if view.generation != generation {
                     return;
                 }
-                view.items = items;
+                view.visited.retain(|(s, _)| *s != subject);
+                view.visited.push((subject, stage.clone()));
+                view.stage = stage;
                 view.loading = false;
-                // 选中项已不在列表里时，改选第一项
-                if view.selected_item().is_none() {
-                    view.selected = view.visible_items().first().map(|i| i.id.clone());
-                    view.editor = None;
-                }
+                view.ensure_selection();
                 cx.notify();
             });
         })
@@ -190,33 +194,88 @@ impl AppView {
         cx.notify();
     }
 
-    fn visible_items(&self) -> Vec<&MenuItem> {
-        self.items
-            .iter()
-            .filter(|i| i.enabled || !self.config.hide_disabled)
-            .collect()
+    /// 选中项已经不在列表里时，改选第一个可管理的菜单项
+    fn ensure_selection(&mut self) {
+        let valid = self.selected.as_ref().is_some_and(|id| {
+            self.stage.item(id).is_some()
+                || self.stage.rows.iter().any(|r| {
+                    matches!(r, Row::Line { text, item: None, .. } if system_id(text) == *id)
+                })
+        });
+        if !valid {
+            self.selected = self
+                .stage
+                .rows
+                .iter()
+                .find_map(|r| match r {
+                    Row::Line { item, .. } => item.clone(),
+                    Row::Separator => None,
+                })
+                .or_else(|| self.stage.hidden.first().map(|h| h.item.clone()));
+            self.editor = None;
+        }
     }
 
     fn selected_item(&self) -> Option<&MenuItem> {
-        let id = self.selected.as_ref()?;
-        self.visible_items().into_iter().find(|i| &i.id == id)
+        self.stage.item(self.selected.as_ref()?)
     }
 
-    fn switch_scene(&mut self, scene: Scene, cx: &mut Context<Self>) {
-        if self.scene == scene && !self.items.is_empty() {
+    fn select(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.selected.as_ref() != Some(&id) {
+            self.selected = Some(id);
+            self.editor = None;
+            cx.notify();
+        }
+    }
+
+    fn switch_subject(&mut self, subject: Subject, cx: &mut Context<Self>) {
+        if self.subject == subject {
             return;
         }
-        self.scene = scene;
         if let Some(slot) = self.last_scene.get_mut(self.group as usize) {
-            *slot = scene;
+            *slot = subject.scene;
         }
-        self.items.clear();
+        self.stage = self
+            .visited
+            .iter()
+            .find(|(s, _)| *s == subject)
+            .map(|(_, stage)| stage.clone())
+            .unwrap_or_default();
+        self.subject = subject;
         self.selected = None;
         self.editor = None;
+        self.ensure_selection();
         self.menu_scroll = ScrollHandle::new();
         self.reload(cx);
     }
 
+    fn switch_scene(&mut self, scene: Scene, cx: &mut Context<Self>) {
+        // 保留“文件”场景选过的格式，切回来时仍然有效
+        let sample = self.subject.sample.clone();
+        self.switch_subject(Subject { scene, sample }, cx);
+    }
+
+    /// 让用户选择一个文件，以它为例显示菜单
+    fn pick_sample(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(path) = paths.first().map(|p| p.display().to_string()) else {
+                return;
+            };
+            let _ = this.update(cx, |view, cx| {
+                view.switch_subject(Subject { scene: Scene::File, sample: Sample::Path(path) }, cx);
+            });
+        })
+        .detach();
+    }
     fn switch_group(&mut self, group: Group, cx: &mut Context<Self>) {
         self.group = group;
         self.editor = None;
@@ -229,6 +288,7 @@ impl AppView {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         uwp::clear_cache();
         self.icons.clear();
+        self.visited.clear();
         self.reload(cx);
     }
 
@@ -262,6 +322,13 @@ impl AppView {
         let touches_open = item.is_open()
             && self.config.protect_open
             && !matches!(action, Action::Enable(true) | Action::Export);
+        // 一个扩展可能带来好几行菜单，关掉其中一行会连带其余几行
+        let lines = self.stage.lines_of(&item.id);
+        let affected = if lines.len() > 1 {
+            format!("以下菜单由同一个程序提供，会一起受影响：{}。", lines.join("、"))
+        } else {
+            String::new()
+        };
         let confirm = if matches!(action, Action::Delete) {
             Some(Confirm {
                 title: format!("删除“{}”？", item.name).into(),
@@ -277,9 +344,18 @@ impl AppView {
         } else if touches_open {
             Some(Confirm {
                 title: "修改“打开”菜单？".into(),
-                body: "这是系统用来打开文件或文件夹的菜单，改动后可能无法正常打开它们。".into(),
+                body: format!("这是系统用来打开文件或文件夹的菜单，改动后可能无法正常打开它们。{affected}")
+                    .into(),
                 button: "仍然修改".into(),
                 danger: true,
+                then: Pending::Item(item.clone(), action.clone()),
+            })
+        } else if !affected.is_empty() && matches!(action, Action::Enable(false)) {
+            Some(Confirm {
+                title: "同时关闭多个菜单？".into(),
+                body: affected.into(),
+                button: "全部关闭".into(),
+                danger: false,
                 then: Pending::Item(item.clone(), action.clone()),
             })
         } else {
@@ -301,7 +377,7 @@ impl AppView {
         self.busy = true;
         // 开关先在界面上拨过去，手感更跟手；稍后重新加载会还原成真实状态
         if let Action::Enable(on) = action {
-            if let Some(i) = self.items.iter_mut().find(|i| i.id == item.id) {
+            if let Some(i) = self.stage.items.iter_mut().find(|i| i.id == item.id) {
                 i.enabled = on;
             }
         }
@@ -324,6 +400,8 @@ impl AppView {
                     }
                     Err(e) => view.notify_user(describe(&e), true, cx),
                 }
+                // 同一个菜单项可能出现在多个场景里，旧结果都不能再用
+                view.visited.clear();
                 view.reload(cx);
             });
         })
@@ -636,7 +714,7 @@ impl AppView {
             .py(px(10.0))
             .overflow_x_scroll();
         for &scene in self.group.scenes() {
-            let active = scene == self.scene;
+            let active = scene == self.subject.scene;
             row = row.child(
                 div()
                     .id(scene.title())
@@ -661,13 +739,11 @@ impl AppView {
         row
     }
 
-    // ==================== 中间：模拟菜单 ====================
+    // ==================== 中间：真实菜单 ====================
 
-    fn render_stage(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn card(&self) -> Div {
         let t = self.theme;
-        let items = self.visible_items();
-        let enabled = self.items.iter().filter(|i| i.enabled).count();
-        let mut card = div()
+        div()
             .w_full()
             .max_w(px(400.0))
             .p(px(5.0))
@@ -675,29 +751,58 @@ impl AppView {
             .bg(t.card)
             .border_1()
             .border_color(t.line)
-            .shadow_lg();
-        if items.is_empty() {
-            let text = if self.loading {
-                "正在读取…"
-            } else if self.items.is_empty() {
-                "这里没有菜单项"
-            } else {
-                "菜单项都已禁用，可在“程序设置”里改为显示"
+            .shadow_lg()
+    }
+
+    fn render_stage(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let t = self.theme;
+        let hidden: Vec<_> = self
+            .stage
+            .hidden
+            .iter()
+            .filter_map(|h| Some((self.stage.item(&h.item)?, h.reason)))
+            .filter(|(item, _)| item.enabled || !self.config.hide_disabled)
+            .collect();
+
+        let mut content = div().w_full().px(px(20.0)).pb(px(24.0)).flex().flex_col().items_center();
+        if self.stage.rows.is_empty() {
+            let text: SharedString = match &self.stage.error {
+                Some(e) => format!("{e}。下面按登记位置列出相关菜单项").into(),
+                None => "正在读取真实菜单…".into(),
             };
-            card = card.child(
+            content = content.child(self.card().child(
                 div().p(px(18.0)).text_size(px(13.0)).text_color(t.fg_muted).text_center().child(text),
-            );
-        }
-        // 命令、扩展、新式菜单之间画分隔线，来源一目了然
-        let mut previous: Option<std::mem::Discriminant<Kind>> = None;
-        for item in items {
-            let kind = std::mem::discriminant(&item.kind);
-            if previous.is_some_and(|p| p != kind) {
-                card = card.child(div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line));
+            ));
+        } else {
+            let mut card = self.card();
+            for (index, row) in self.stage.rows.iter().enumerate() {
+                card = card.child(match row {
+                    Row::Separator => {
+                        div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line).into_any_element()
+                    }
+                    Row::Line { .. } => self.render_line(index, row, cx).into_any_element(),
+                });
             }
-            previous = Some(kind);
-            card = card.child(self.render_menu_row(item, window, cx));
+            content = content.child(card);
         }
+        if !hidden.is_empty() {
+            let mut card = self.card();
+            for (item, reason) in hidden {
+                card = card.child(self.render_hidden(item, reason, window, cx));
+            }
+            content = content
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(400.0))
+                        .pt(px(18.0))
+                        .pb(px(8.0))
+                        .text_size(px(12.5))
+                        .child("当前不显示的菜单"),
+                )
+                .child(card);
+        }
+
         div()
             .flex_1()
             .min_w(px(0.0))
@@ -705,18 +810,13 @@ impl AppView {
             .bg(t.stage)
             .flex()
             .flex_col()
+            .when(self.subject.scene == Scene::File, |el| el.child(self.render_formats(cx)))
             .child(
-                div()
-                    .px(px(20.0))
-                    .py(px(12.0))
-                    .text_size(px(12.5))
-                    .text_center()
-                    .child(format!(
-                        "{}时的菜单，共 {} 项，启用 {} 项",
-                        self.scene.hint(),
-                        self.items.len(),
-                        enabled
-                    )),
+                div().px(px(20.0)).py(px(12.0)).text_size(px(12.5)).text_center().child(format!(
+                    "{}时看到的菜单{}",
+                    self.subject.hint(),
+                    if self.loading && !self.stage.rows.is_empty() { "（正在更新…）" } else { "" }
+                )),
             )
             .child(
                 div()
@@ -725,21 +825,41 @@ impl AppView {
                     .min_h(px(0.0))
                     .overflow_y_scroll()
                     .track_scroll(&self.menu_scroll)
-                    .child(
-                        div().w_full().px(px(20.0)).pb(px(24.0)).flex().flex_col().items_center().child(card),
-                    ),
+                    .child(content),
             )
             .when(self.explorer_dirty, |el| el.child(self.render_restart_bar(cx)))
     }
 
-    fn render_menu_row(&self, item: &MenuItem, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// “文件”场景的格式切换
+    fn render_formats(&self, cx: &mut Context<Self>) -> Div {
+        let mut row = div().px(px(20.0)).pt(px(12.0)).flex().flex_wrap().justify_center().gap(px(6.0));
+        for ext in COMMON_EXTENSIONS {
+            let sample = Sample::Extension(ext);
+            let button = if self.subject.sample == sample {
+                self.primary_button(ext, ext)
+            } else {
+                self.button(ext, ext)
+            };
+            row = row.child(button.on_click(cx.listener(move |view, _, _, cx| {
+                view.switch_subject(Subject { scene: Scene::File, sample: sample.clone() }, cx);
+            })));
+        }
+        let custom = matches!(self.subject.sample, Sample::Path(_));
+        let pick = if custom {
+            self.primary_button("pick-sample", "选择文件…")
+        } else {
+            self.button("pick-sample", "选择文件…")
+        };
+        row.child(pick.on_click(cx.listener(|view, _, _, cx| view.pick_sample(cx))))
+    }
+
+    /// 菜单行的公共外形
+    fn row(&self, id: String, selected: bool) -> Stateful<Div> {
         let t = self.theme;
-        let selected = self.selected.as_ref() == Some(&item.id);
-        let (id, for_toggle) = (item.id.clone(), item.clone());
         div()
-            .id(SharedString::from(format!("row-{}", item.id)))
+            .id(SharedString::from(id))
             .w_full()
-            .h(px(34.0))
+            .h(px(32.0))
             .px(px(8.0))
             .rounded(px(5.0))
             .border_1()
@@ -750,46 +870,76 @@ impl AppView {
             .flex()
             .items_center()
             .gap(px(10.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .when(!item.enabled, |el| el.opacity(0.5))
-                    .child(self.menu_icon(item, 20.0, window))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .truncate()
-                            .text_size(px(13.5))
-                            .when(!item.enabled, |el| el.line_through())
-                            .child(item.name.clone()),
-                    )
-                    .when(item.multi, |el| {
-                        el.child(self.glyph("\u{E76C}", 11.0).text_color(t.fg_muted))
-                    }),
-            )
-            .child(
-                self.switch(format!("switch-{}", item.id).into(), item.enabled)
-                    .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        view.selected = Some(for_toggle.id.clone());
-                        view.editor = None;
-                        view.request(for_toggle.clone(), Action::Enable(!for_toggle.enabled), cx);
-                    })),
-            )
-            .on_click(cx.listener(move |view, _, _, cx| {
-                if view.selected.as_ref() != Some(&id) {
-                    view.selected = Some(id.clone());
-                    view.editor = None;
-                    cx.notify();
-                }
-            }))
     }
 
+    fn row_text(&self, text: impl Into<SharedString>) -> Div {
+        div().flex_1().min_w(px(0.0)).truncate().text_size(px(13.5)).child(text.into())
+    }
+
+    /// 真实菜单中的一行：图标与文字和右键时看到的一致
+    fn render_line(&self, index: usize, row: &Row, cx: &mut Context<Self>) -> Stateful<Div> {
+        let t = self.theme;
+        let Row::Line { text, submenu, icon, item } = row else {
+            unreachable!("分隔线由调用方处理");
+        };
+        let item = item.as_ref().and_then(|id| self.stage.item(id));
+        let id = item.map_or_else(|| system_id(text), |i| i.id.clone());
+        let selected = self.selected.as_ref() == Some(&id);
+        let line = self
+            .row(format!("line-{index}"), selected)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .size(px(20.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .children(icon.clone().map(|image| img(image).size(px(18.0)))),
+            )
+            .child(
+                self.row_text(text.clone())
+                    .when(item.is_none(), |el| el.text_color(t.fg_muted))
+                    .when(item.is_some_and(|i| !i.enabled), |el| el.opacity(0.5)),
+            )
+            .when(*submenu, |el| el.child(self.glyph("\u{E76C}", 11.0).text_color(t.fg_muted)));
+        let line = match item {
+            Some(item) => line.child(self.item_switch(format!("line-switch-{index}"), item, cx)),
+            None => line.child(div().text_size(px(12.0)).text_color(t.fg_muted).child("系统项")),
+        };
+        line.on_click(cx.listener(move |view, _, _, cx| view.select(id.clone(), cx)))
+    }
+
+    /// 当前不显示的菜单项，注明原因
+    fn render_hidden(
+        &self,
+        item: &MenuItem,
+        reason: &'static str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let t = self.theme;
+        let id = item.id.clone();
+        // 刚拨动开关、新结果还没回来时，不显示已经过时的原因
+        let outdated = item.enabled == (reason == "已禁用");
+        let reason = if outdated { "" } else { reason };
+        self.row(format!("hidden-{id}"), self.selected.as_ref() == Some(&id))
+            .child(self.menu_icon(item, 20.0, window))
+            .child(self.row_text(item.name.clone()).text_color(t.fg_muted))
+            .child(div().text_size(px(12.0)).text_color(t.fg_muted).child(reason))
+            .child(self.item_switch(format!("hidden-switch-{id}"), item, cx))
+            .on_click(cx.listener(move |view, _, _, cx| view.select(id.clone(), cx)))
+    }
+
+    fn item_switch(&self, id: String, item: &MenuItem, cx: &mut Context<Self>) -> Stateful<Div> {
+        let target = item.clone();
+        self.switch(id.into(), item.enabled).on_click(cx.listener(
+            move |view, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                view.select(target.id.clone(), cx);
+                view.request(target.clone(), Action::Enable(!target.enabled), cx);
+            },
+        ))
+    }
     fn render_restart_bar(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         div()
@@ -831,14 +981,34 @@ impl AppView {
             .flex_col()
             .gap(px(14.0));
         let Some(item) = self.selected_item() else {
-            return pane.child(
-                div().text_size(px(13.0)).text_color(t.fg_muted).child("选中一个菜单项查看详情"),
-            );
+            let Some(name) = self.selected.as_ref().and_then(|id| id.strip_prefix(SYSTEM_PREFIX)) else {
+                return pane;
+            };
+            return pane
+                .child(
+                    div()
+                        .text_size(px(17.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name.to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(t.fg_muted)
+                        .child("Windows 自带的菜单，没有对应的设置项，不能单独开关。"),
+                );
         };
-        let status = match (item.enabled, item.flags.contains(&Flag::ShowDisabled)) {
-            (true, _) => "已启用，右键时会显示",
-            (false, true) => "已禁用，右键时显示为灰色",
-            (false, false) => "已禁用，右键时不会显示",
+        let hidden = self.stage.hidden.iter().find(|h| h.item == item.id).map(|h| h.reason);
+        let status = match (item.enabled, hidden) {
+            (false, _) if item.flags.contains(&Flag::ShowDisabled) => "已禁用，右键时显示为灰色",
+            (false, _) => "已禁用，右键时不会显示",
+            (true, None) => "已启用，右键时会显示",
+            (true, Some("需按住 Shift")) => "已启用，按住 Shift 再右键才会显示",
+            (true, Some("已有同名项")) => "已启用，但系统优先显示了另一个同名菜单",
+            (true, Some("仅文件夹窗口")) => "已启用，只在文件夹窗口中显示",
+            (true, Some("经典菜单中没有")) => "已启用，经典菜单中没有，可能只在 Win11 新式菜单中显示",
+            (true, Some("条件不符")) => "已启用，但系统判断当前对象不需要它",
+            (true, Some(_)) => "已启用",
         };
         pane.child(
             div()
@@ -1123,7 +1293,7 @@ impl AppView {
             ))
             .child(row(
                 "隐藏已禁用的菜单项",
-                "只显示右键时真正会出现的菜单",
+                "“当前不显示的菜单”中不再列出已禁用的",
                 self.switch("set-hide".into(), c.hide_disabled)
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.update_config(|c| c.hide_disabled = !c.hide_disabled, cx)
@@ -1235,6 +1405,13 @@ impl AppView {
                     .child(notice.text.clone()),
             )
     }
+}
+
+/// 系统自带行没有菜单项标识，用文字区分选中状态
+const SYSTEM_PREFIX: &str = "system:";
+
+fn system_id(text: &str) -> String {
+    format!("{SYSTEM_PREFIX}{text}")
 }
 
 /// 在后台线程执行修改，成功时可返回一句提示

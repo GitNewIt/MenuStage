@@ -6,5 +6,6 @@ pub mod guid;
 pub mod menu;
 pub mod reg;
 pub mod scene;
+pub mod stage;
 pub mod text;
 pub mod uwp;

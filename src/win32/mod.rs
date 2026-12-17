@@ -1,6 +1,7 @@
 //! Windows 系统调用封装
 
 pub mod icon;
+pub mod probe;
 pub mod security;
 
 use std::ffi::c_void;

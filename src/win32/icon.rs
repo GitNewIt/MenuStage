@@ -93,6 +93,28 @@ fn load(icon: &Icon, size: i32) -> Option<Arc<RenderImage>> {
     }
 }
 
+/// 把真实菜单里的小图标转成可绘制的图片
+pub fn from_bitmap(bitmap: &super::probe::Bitmap) -> Option<Arc<RenderImage>> {
+    let mut pixels: Vec<u8> = (0..bitmap.data.len() / 2)
+        .map(|i| u8::from_str_radix(bitmap.data.get(i * 2..i * 2 + 2)?, 16).ok())
+        .collect::<Option<_>>()?;
+    if pixels.len() != (bitmap.width * bitmap.height * 4) as usize {
+        return None;
+    }
+    // 菜单位图的颜色已经乘过透明度，而 GPUI 需要未乘过的颜色，这里除回去
+    for px in pixels.chunks_exact_mut(4) {
+        let alpha = px[3] as u32;
+        if alpha > 0 && alpha < 255 {
+            for c in &mut px[..3] {
+                *c = (*c as u32 * 255 / alpha).min(255) as u8;
+            }
+        }
+    }
+    let (pixels, w, h) = pad_bgra_transparent(pixels, bitmap.width, bitmap.height, 2);
+    let image = RgbaImage::from_raw(w as u32, h as u32, pixels)?;
+    Some(Arc::new(RenderImage::new(smallvec![Frame::new(image)])))
+}
+
 fn to_image((buf, w, h): (Vec<u8>, i32, i32), size: i32) -> Option<Arc<RenderImage>> {
     // 四周留 2px 透明边：GPUI 的贴图紧密排列，满铺图标的边缘会渗到相邻图标上
     let pad = 2;
@@ -369,7 +391,7 @@ fn is_small_icon_on_canvas(buf: &[u8], w: i32, h: i32) -> bool {
 }
 
 /// 将 HBITMAP 转换为 top-down 32bpp BGRA 字节数组
-unsafe fn hbitmap_to_bgra(hbmp: HBITMAP) -> Option<(Vec<u8>, i32, i32)> {
+pub unsafe fn hbitmap_to_bgra(hbmp: HBITMAP) -> Option<(Vec<u8>, i32, i32)> {
     unsafe {
         let mut ds = DIBSECTION::default();
         let ok = GetObjectW(

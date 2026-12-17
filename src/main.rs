@@ -15,6 +15,12 @@ use ui::app::AppView;
 fn main() {
     win32::enable_dpi_awareness();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // 内部用途：作为子进程读取真实菜单，必须先于提权与单实例检查
+    if let [flag, request] = args.as_slice() {
+        if flag == "--probe" {
+            return win32::probe::run(request);
+        }
+    }
     let readonly = args.iter().any(|a| a == "--readonly");
 
     // 菜单大多登记在系统级注册表，修改需要管理员权限

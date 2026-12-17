@@ -7,7 +7,8 @@
 //!
 //! 标记与位置和 ContextMenuManager 保持一致，两个程序互相认得对方的禁用状态。
 
-use crate::model::{backup, guid, reg, scene::Scene, text, uwp};
+use crate::model::scene::{Scene, Subject};
+use crate::model::{backup, guid, reg, text, uwp};
 use std::io;
 
 const HANDLERS: &str = "ContextMenuHandlers";
@@ -29,7 +30,11 @@ pub enum Kind {
     ShellEx { guid: String },
     Packaged { guid: String },
     /// 由资源管理器策略控制的系统内置项；任一值为 1 即隐藏
-    Policy { values: &'static [&'static str] },
+    Policy {
+        values: &'static [&'static str],
+        /// 它在真实菜单中的文本开头，用于对应
+        lines: &'static [&'static str],
+    },
 }
 
 /// 图标来源
@@ -155,15 +160,15 @@ impl MenuItem {
 
 // ==================== 加载 ====================
 
-/// 加载某个场景下的全部菜单项（较慢，应在后台线程调用）
-pub fn load(scene: Scene) -> Vec<MenuItem> {
+/// 加载与某个对象有关的全部菜单项，按系统的优先级排列（较慢，应在后台线程调用）
+pub fn load(subject: &Subject) -> Vec<MenuItem> {
     let mut items = Vec::new();
-    for path in scene.paths() {
+    for path in subject.sources() {
         items.extend(load_shell(&format!(r"{path}\shell")));
         items.extend(load_shell_ex(&format!(r"{path}\ShellEx")));
     }
-    load_packaged(scene, &mut items);
-    items.extend(load_policy(scene));
+    load_packaged(&subject.packaged_types(), &mut items);
+    items.extend(load_policy(subject.scene));
     items
 }
 
@@ -314,14 +319,12 @@ fn load_shell_ex(shell_ex: &str) -> Vec<MenuItem> {
     items
 }
 
-fn load_packaged(scene: Scene, items: &mut Vec<MenuItem>) {
-    let Some(item_type) = scene.packaged_type() else {
-        return;
-    };
+fn load_packaged(types: &[String], items: &mut Vec<MenuItem>) {
     let mut seen: Vec<String> = Vec::new();
     for menu in uwp::menus() {
         // 同一个类可能声明多个菜单，但开关按 GUID 生效，所以同场景只列一次
-        if !menu.item_type.eq_ignore_ascii_case(item_type) || seen.contains(&menu.guid) {
+        let related = types.iter().any(|t| t.eq_ignore_ascii_case(&menu.item_type));
+        if !related || seen.contains(&menu.guid) {
             continue;
         }
         seen.push(menu.guid.clone());
@@ -354,14 +357,21 @@ fn policy_paths() -> [String; 2] {
 }
 
 fn load_policy(scene: Scene) -> Option<MenuItem> {
-    let (name, values, icon): (&str, &'static [&'static str], i32) = match scene {
+    type Names = &'static [&'static str];
+    let (name, values, lines, icon): (&str, Names, Names, i32) = match scene {
         Scene::Background => (
             "自定义文件夹(F)...",
             &["NoCustomizeThisFolder", "NoCustomizeWebView"],
+            &["自定义文件夹"],
             -3,
         ),
-        Scene::Computer => ("映射与断开网络驱动器", &["NoNetConnectDisconnect"], -33),
-        Scene::RecycleBin => ("回收站属性", &["NoPropertiesRecycleBin"], -55),
+        Scene::Computer => (
+            "映射与断开网络驱动器",
+            &["NoNetConnectDisconnect"],
+            &["映射网络驱动器", "断开网络驱动器"],
+            -33,
+        ),
+        Scene::RecycleBin => ("回收站属性", &["NoPropertiesRecycleBin"], &["属性"], -55),
         _ => return None,
     };
     let hidden = policy_paths()
@@ -370,7 +380,7 @@ fn load_policy(scene: Scene) -> Option<MenuItem> {
     let [machine, _] = policy_paths();
     Some(MenuItem {
         id: format!("policy:{}", values[0]),
-        kind: Kind::Policy { values },
+        kind: Kind::Policy { values, lines },
         name: name.into(),
         path: machine,
         file: None,
@@ -411,7 +421,7 @@ pub fn set_enabled(item: &MenuItem, enabled: bool) -> io::Result<()> {
             }
             Ok(())
         }
-        Kind::Policy { values } => {
+        Kind::Policy { values, .. } => {
             for path in policy_paths() {
                 if !enabled {
                     reg::create(&path)?;
