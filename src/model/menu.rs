@@ -180,7 +180,7 @@ fn load_shell(shell: &str) -> Vec<MenuItem> {
 }
 
 /// 读取一个 Shell 菜单项
-fn read_shell(path: &str) -> MenuItem {
+pub(super) fn read_shell(path: &str) -> MenuItem {
     let multi = reg::has_value(path, "SubCommands")
         || reg::get_string(path, "ExtendedSubCommandsKey").is_some_and(|v| !v.is_empty());
     let command_path = format!(r"{path}\command");

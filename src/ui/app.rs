@@ -10,7 +10,7 @@
 //! ```
 
 use crate::model::config::{Config, ThemeMode};
-use crate::model::menu::{self, Flag, Icon, MenuItem, Position};
+use crate::model::menu::{Flag, Icon, MenuItem, Position};
 use crate::model::scene::{COMMON_EXTENSIONS, Group, Sample, Scene, Subject};
 use crate::model::stage::{self, Row, Stage};
 use crate::model::{backup, guid, uwp};
@@ -18,10 +18,10 @@ use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::theme::Theme;
 use crate::win32::{self, icon::IconCache};
 use gpui::{
-    AnyElement, ClickEvent, ClipboardItem, Context, Div, Entity, Focusable, FontWeight,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, PathPromptOptions, Render, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription, Window,
-    WindowControlArea, div, img, prelude::*, px, rgba,
+    AnyElement, ClickEvent, ClipboardItem, Context, Div, Entity, Focusable, FontWeight, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, PathPromptOptions, Render, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Subscription, Window, WindowControlArea, div, img, prelude::*, px,
+    rgba,
 };
 use std::io;
 use std::sync::Arc;
@@ -41,18 +41,9 @@ struct Editor {
     _subscription: Subscription,
 }
 
-/// 对某个菜单项的修改。统一成数据，便于“先确认再执行”和放到后台线程
-#[derive(Debug, Clone)]
-enum Action {
-    Enable(bool),
-    Rename(String),
-    Command(String),
-    Icon(Option<String>),
-    Position(Position),
-    Flag(Flag, bool),
-    Delete,
-    Export,
-}
+use crate::model::sub::{self, Action, Draft, Page};
+mod submenu;
+use submenu::Form;
 
 /// 等待用户确认的操作
 struct Confirm {
@@ -64,7 +55,7 @@ struct Confirm {
 }
 
 enum Pending {
-    Item(MenuItem, Action),
+    Item(Box<MenuItem>, Action),
     RestartExplorer,
 }
 
@@ -83,6 +74,10 @@ pub struct AppView {
     group: Group,
     /// 每个大类最后停留的场景，切回来时恢复
     last_scene: [Scene; 2],
+    page: Page,
+    last_sub: Page,
+    trail: Vec<(Page, String, String)>,
+    form: Option<Form>,
     /// 当前右键的对象
     subject: Subject,
     stage: Stage,
@@ -112,6 +107,10 @@ impl AppView {
             readonly,
             group: Group::Common,
             last_scene: [Scene::File, Scene::LnkFile],
+            page: Page::Root,
+            last_sub: Page::New,
+            trail: vec![],
+            form: None,
             subject: Subject { scene: Scene::File, sample: Sample::Extension(".txt") },
             stage: Stage::default(),
             visited: Vec::new(),
@@ -135,8 +134,7 @@ impl AppView {
             }
         })
         .detach();
-        cx.observe_window_appearance(window, |view, _, cx| view.refresh_theme(cx))
-            .detach();
+        cx.observe_window_appearance(window, |view, _, cx| view.refresh_theme(cx)).detach();
         // 图标在后台线程加载，定时检查是否有新结果需要重绘
         cx.spawn(async move |this, cx| {
             loop {
@@ -159,6 +157,11 @@ impl AppView {
         let theme = Theme::current(self.config.theme);
         if theme != self.theme {
             self.theme = theme;
+            if let Some(form) = &self.form {
+                for input in &form.fields {
+                    input.update(cx, |i, _| i.update_theme(theme));
+                }
+            }
             if let Some(editor) = &self.editor {
                 editor.input.update(cx, |input, _| input.update_theme(theme));
             }
@@ -172,18 +175,28 @@ impl AppView {
         self.generation += 1;
         let (generation, subject) = (self.generation, self.subject.clone());
         self.loading = true;
+        let page = self.page.clone();
         cx.spawn(async move |this, cx| {
             let query = subject.clone();
             let stage = cx
                 .background_executor()
-                .spawn(async move { stage::load(&query) })
+                .spawn(async move {
+                    if page == Page::Root {
+                        stage::load(&query)
+                    } else {
+                        page.load()
+                            .unwrap_or_else(|e| Stage { error: Some(e.to_string()), ..Default::default() })
+                    }
+                })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 if view.generation != generation {
                     return;
                 }
-                view.visited.retain(|(s, _)| *s != subject);
-                view.visited.push((subject, stage.clone()));
+                if view.page == Page::Root {
+                    view.visited.retain(|(s, _)| *s != subject);
+                    view.visited.push((subject, stage.clone()));
+                }
                 view.stage = stage;
                 view.loading = false;
                 view.ensure_selection();
@@ -198,9 +211,11 @@ impl AppView {
     fn ensure_selection(&mut self) {
         let valid = self.selected.as_ref().is_some_and(|id| {
             self.stage.item(id).is_some()
-                || self.stage.rows.iter().any(|r| {
-                    matches!(r, Row::Line { text, item: None, .. } if system_id(text) == *id)
-                })
+                || self
+                    .stage
+                    .rows
+                    .iter()
+                    .any(|r| matches!(r, Row::Line { text, item: None, .. } if system_id(text) == *id))
         });
         if !valid {
             self.selected = self
@@ -221,7 +236,7 @@ impl AppView {
     }
 
     fn select(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.selected.as_ref() != Some(&id) {
+        if self.form.take().is_some() || self.selected.as_ref() != Some(&id) {
             self.selected = Some(id);
             self.editor = None;
             cx.notify();
@@ -229,11 +244,16 @@ impl AppView {
     }
 
     fn switch_subject(&mut self, subject: Subject, cx: &mut Context<Self>) {
-        if self.subject == subject {
+        if self.subject == subject && self.page == Page::Root && self.form.is_none() {
             return;
         }
-        if let Some(slot) = self.last_scene.get_mut(self.group as usize) {
-            *slot = subject.scene;
+        self.page = Page::Root;
+        self.trail.clear();
+        self.form = None;
+        match self.group {
+            Group::Common => self.last_scene[0] = subject.scene,
+            Group::FileType => self.last_scene[1] = subject.scene,
+            _ => return,
         }
         self.stage = self
             .visited
@@ -279,8 +299,12 @@ impl AppView {
     fn switch_group(&mut self, group: Group, cx: &mut Context<Self>) {
         self.group = group;
         self.editor = None;
-        if let Some(scene) = self.last_scene.get(group as usize).copied() {
-            self.switch_scene(scene, cx);
+        self.form = None;
+        match group {
+            Group::Common => self.switch_scene(self.last_scene[0], cx),
+            Group::FileType => self.switch_scene(self.last_scene[1], cx),
+            Group::Sub => self.open_sub(self.last_sub.clone(), cx),
+            Group::Settings => {}
         }
         cx.notify();
     }
@@ -319,7 +343,8 @@ impl AppView {
             self.notify_user("当前是只读模式，不能修改", true, cx);
             return;
         }
-        let touches_open = item.is_open()
+        let touches_open = (self.page == Page::Root || self.page.tree())
+            && item.is_open()
             && self.config.protect_open
             && !matches!(action, Action::Enable(true) | Action::Export);
         // 一个扩展可能带来好几行菜单，关掉其中一行会连带其余几行
@@ -329,17 +354,58 @@ impl AppView {
         } else {
             String::new()
         };
-        let confirm = if matches!(action, Action::Delete) {
+        let confirm = if let Action::Copy { ref items, disable: true, ref parent } = action {
+            let mut body = format!(
+                "成功复制后会禁用母菜单中的原项：{}。",
+                items
+                    .iter()
+                    .filter(|it| it.enabled)
+                    .map(|it| it.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("、")
+            );
+            if matches!(parent, Page::Shared(_)) {
+                body.push_str("禁用共享命令会影响其他引用它的菜单。")
+            }
+            if self.config.protect_open && items.iter().any(|it| it.enabled && it.is_open()) {
+                body.push_str("包含受保护的“打开”命令，禁用后可能无法正常打开文件或文件夹。")
+            }
+            Some(Confirm {
+                title: "复制后禁用原菜单？".into(),
+                body: body.into(),
+                button: "复制并禁用".into(),
+                danger: true,
+                then: Pending::Item(Box::new(item.clone()), action.clone()),
+            })
+        } else if matches!(action, Action::Delete) {
             Some(Confirm {
                 title: format!("删除“{}”？", item.name).into(),
-                body: if self.config.auto_backup {
+                body: if self.page.files() {
+                    if self.config.auto_backup {
+                        "会将文件和显示名配置复制到备份目录。恢复时请将文件放回原目录。".into()
+                    } else {
+                        "自动备份已关闭，将直接删除文件。".into()
+                    }
+                } else if matches!(self.page, Page::Shared(_)) {
+                    "仅移除当前引用，其他菜单的共享命令会保留。".into()
+                } else if self.page == Page::Open {
+                    "将移除当前打开命令，保留程序的其他注册信息。只想隐藏请关闭开关。".into()
+                } else if self.config.auto_backup {
                     "删除前会自动备份，之后可以在备份文件夹双击 .reg 文件还原。".into()
                 } else {
                     "自动备份已关闭，删除后无法还原。只是不想看到它的话，可以改为关闭开关。".into()
                 },
                 button: "删除".into(),
                 danger: true,
-                then: Pending::Item(item.clone(), action.clone()),
+                then: Pending::Item(Box::new(item.clone()), action.clone()),
+            })
+        } else if self.page == Page::New && matches!(action, Action::Rename(_)) {
+            Some(Confirm {
+                title: "修改文件类型名称？".into(),
+                body: "资源管理器中使用相同文件关联的类型名称也会一起改变。".into(),
+                button: "修改".into(),
+                danger: false,
+                then: Pending::Item(Box::new(item.clone()), action.clone()),
             })
         } else if touches_open {
             Some(Confirm {
@@ -348,7 +414,7 @@ impl AppView {
                     .into(),
                 button: "仍然修改".into(),
                 danger: true,
-                then: Pending::Item(item.clone(), action.clone()),
+                then: Pending::Item(Box::new(item.clone()), action.clone()),
             })
         } else if !affected.is_empty() && matches!(action, Action::Enable(false)) {
             Some(Confirm {
@@ -356,7 +422,7 @@ impl AppView {
                 body: affected.into(),
                 button: "全部关闭".into(),
                 danger: false,
-                then: Pending::Item(item.clone(), action.clone()),
+                then: Pending::Item(Box::new(item.clone()), action.clone()),
             })
         } else {
             None
@@ -376,24 +442,49 @@ impl AppView {
         }
         self.busy = true;
         // 开关先在界面上拨过去，手感更跟手；稍后重新加载会还原成真实状态
-        if let Action::Enable(on) = action {
-            if let Some(i) = self.stage.items.iter_mut().find(|i| i.id == item.id) {
-                i.enabled = on;
-            }
+        if let Action::Enable(on) = action
+            && let Some(i) = self.stage.items.iter_mut().find(|i| i.id == item.id)
+        {
+            i.enabled = on;
         }
         let auto_backup = self.config.auto_backup;
-        let restart = item.needs_explorer_restart() && matches!(action, Action::Enable(_));
+        let page = self.page.clone();
+        let subject = self.subject.clone();
+        let generation = self.generation;
+        let message = match action {
+            Action::Delete => Some("已删除".to_owned()),
+            Action::Add(_) | Action::Separator => Some("已添加".to_owned()),
+            _ => None,
+        };
+        let restart = matches!(page, Page::WinX | Page::New | Page::Send | Page::Open)
+            || item.needs_explorer_restart() && matches!(action, Action::Enable(_));
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { apply(&item, &action, auto_backup) })
+                .spawn(async move {
+                    if let Action::Copy { parent, items, disable } = &action {
+                        page.copy_batch(&subject, parent, items, *disable)
+                    } else if matches!(action, Action::Export) {
+                        backup::export_auto(&item.path, &item.name)
+                            .map(|file| (None, Some(format!("已导出到 {}", file.display()))))
+                    } else {
+                        page.apply(&subject, &item, &action, auto_backup).map(|next| (next, message))
+                    }
+                })
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.busy = false;
                 match result {
-                    Ok(message) => {
+                    Ok((next, message)) => {
+                        if generation == view.generation {
+                            view.form = None;
+                            if next.is_some() {
+                                view.selected = next;
+                            }
+                            view.editor = None;
+                        }
                         view.explorer_dirty |= restart;
-                        view.editor = None;
+                        view.icons.clear();
                         if let Some(message) = message {
                             view.notify_user(message, false, cx);
                         }
@@ -411,13 +502,10 @@ impl AppView {
 
     fn accept_confirm(&mut self, cx: &mut Context<Self>) {
         match self.confirm.take().map(|c| c.then) {
-            Some(Pending::Item(item, action)) => self.execute(item, action, cx),
+            Some(Pending::Item(item, action)) => self.execute(*item, action, cx),
             Some(Pending::RestartExplorer) => {
                 cx.spawn(async move |this, cx| {
-                    let result = cx
-                        .background_executor()
-                        .spawn(async { win32::restart_explorer() })
-                        .await;
+                    let result = cx.background_executor().spawn(async { win32::restart_explorer() }).await;
                     let _ = this.update(cx, |view, cx| match result {
                         Ok(()) => {
                             view.explorer_dirty = false;
@@ -439,10 +527,7 @@ impl AppView {
         };
         let (text, hint) = match field {
             Field::Name => (item.name.clone(), "菜单名称"),
-            Field::Command => (
-                item.command.clone().unwrap_or_default(),
-                r#"例如 "C:\程序\a.exe" "%1""#,
-            ),
+            Field::Command => (item.command.clone().unwrap_or_default(), r#"例如 "C:\程序\a.exe" "%1""#),
         };
         let theme = self.theme;
         let input = cx.new(|cx| {
@@ -490,6 +575,7 @@ impl AppView {
             Some(Icon::Resource(file, _)) => file.clone(),
             _ => r"%SystemRoot%\System32\imageres.dll".into(),
         };
+        let generation = self.generation;
         let owner = win32::window_handle(window);
         // 系统对话框会阻塞线程，必须放到界面线程之外
         let (tx, rx) = crossbeam_channel::bounded(1);
@@ -497,13 +583,12 @@ impl AppView {
             let _ = tx.send(win32::pick_icon(&initial, owner));
         });
         cx.spawn(async move |this, cx| {
-            let picked = cx
-                .background_executor()
-                .spawn(async move { rx.recv().ok().flatten() })
-                .await;
+            let picked = cx.background_executor().spawn(async move { rx.recv().ok().flatten() }).await;
             if let Some(location) = picked {
                 let _ = this.update(cx, |view, cx| {
-                    view.request(item, Action::Icon(Some(location)), cx);
+                    if view.generation == generation {
+                        view.request(item, Action::Icon(Some(location)), cx);
+                    }
                 });
             }
         })
@@ -522,11 +607,7 @@ impl AppView {
     // ==================== 通用控件 ====================
 
     fn glyph(&self, code: &'static str, size: f32) -> Div {
-        div()
-            .font_family(win32::icon_font())
-            .text_size(px(size))
-            .line_height(px(size * 1.2))
-            .child(code)
+        div().font_family(win32::icon_font()).text_size(px(size)).line_height(px(size * 1.2)).child(code)
     }
 
     /// 按钮的公共外形，不含颜色（gpui 的悬停样式只能设置一次，因此由各类按钮自行设置）
@@ -577,24 +658,14 @@ impl AppView {
             .items_center()
             .when(on, |el| el.justify_end())
             .cursor_pointer()
-            .child(
-                div()
-                    .size(px(14.0))
-                    .rounded_full()
-                    .bg(if on { t.on_accent } else { t.knob }),
-            )
+            .child(div().size(px(14.0)).rounded_full().bg(if on { t.on_accent } else { t.knob }))
     }
 
     /// 菜单图标；没有或尚未加载时显示通用占位
     fn menu_icon(&self, item: &MenuItem, size: f32, window: &Window) -> AnyElement {
         let pixels = (size * window.scale_factor()).round() as i32;
         let image = item.icon.as_ref().and_then(|i| self.icons.get(i, pixels));
-        let holder = div()
-            .flex_shrink_0()
-            .size(px(size))
-            .flex()
-            .items_center()
-            .justify_center();
+        let holder = div().flex_shrink_0().size(px(size)).flex().items_center().justify_center();
         match image {
             Some(image) => holder.child(img(image).size(px(size))).into_any_element(),
             None => holder
@@ -643,11 +714,11 @@ impl AppView {
                     .window_control_area(WindowControlArea::Drag)
                     .text_size(px(12.5))
                     .child(div().font_weight(FontWeight::SEMIBOLD).child("MenuStage"))
-                    .child(
-                        div()
-                            .text_color(t.fg_muted)
-                            .child(if self.readonly { "右键菜单管理器（只读）" } else { "右键菜单管理器" }),
-                    ),
+                    .child(div().text_color(t.fg_muted).child(if self.readonly {
+                        "右键菜单管理器（只读）"
+                    } else {
+                        "右键菜单管理器"
+                    })),
             )
             .child(
                 control("win-min", "\u{E921}", WindowControlArea::Min, false)
@@ -695,10 +766,7 @@ impl AppView {
             );
         }
         row.child(div().flex_1()).when(self.group != Group::Settings, |el| {
-            el.child(
-                self.button("refresh", "刷新")
-                    .on_click(cx.listener(|view, _, _, cx| view.refresh(cx))),
-            )
+            el.child(self.button("refresh", "刷新").on_click(cx.listener(|view, _, _, cx| view.refresh(cx))))
         })
     }
 
@@ -713,27 +781,37 @@ impl AppView {
             .px(px(16.0))
             .py(px(10.0))
             .overflow_x_scroll();
+        let tab = |title: &'static str, glyph: &'static str, active: bool| {
+            div()
+                .id(title)
+                .flex_shrink_0()
+                .w(px(80.))
+                .py(px(8.))
+                .rounded(px(8.))
+                .border_2()
+                .border_color(if active { t.accent } else { rgba(0) })
+                .when(active, |el| el.bg(t.card))
+                .when(!active, |el| el.hover(|s| s.bg(t.button)))
+                .cursor_pointer()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(5.))
+                .child(self.glyph(glyph, 22.).text_color(t.accent))
+                .child(div().text_size(px(12.)).child(title))
+        };
+        if self.group == Group::Sub {
+            for (page, title, glyph) in Page::TABS {
+                row = row.child(
+                    tab(title, glyph, self.page == page)
+                        .on_click(cx.listener(move |v, _, _, cx| v.open_sub(page.clone(), cx))),
+                );
+            }
+        }
         for &scene in self.group.scenes() {
-            let active = scene == self.subject.scene;
             row = row.child(
-                div()
-                    .id(scene.title())
-                    .flex_shrink_0()
-                    .w(px(80.0))
-                    .py(px(8.0))
-                    .rounded(px(8.0))
-                    .border_2()
-                    .border_color(if active { t.accent } else { rgba(0) })
-                    .when(active, |el| el.bg(t.card))
-                    .when(!active, |el| el.hover(|s| s.bg(t.button)))
-                    .cursor_pointer()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .gap(px(5.0))
-                    .child(self.glyph(scene.glyph(), 22.0).text_color(t.accent))
-                    .child(div().text_size(px(12.0)).child(scene.title()))
-                    .on_click(cx.listener(move |view, _, _, cx| view.switch_scene(scene, cx))),
+                tab(scene.title(), scene.glyph(), scene == self.subject.scene)
+                    .on_click(cx.listener(move |v, _, _, cx| v.switch_scene(scene, cx))),
             );
         }
         row
@@ -765,7 +843,9 @@ impl AppView {
             .collect();
 
         let mut content = div().w_full().px(px(20.0)).pb(px(24.0)).flex().flex_col().items_center();
-        if self.stage.rows.is_empty() {
+        if self.page != Page::Root {
+            content = content.child(self.sub_list(window, cx));
+        } else if self.stage.rows.is_empty() {
             let text: SharedString = match &self.stage.error {
                 Some(e) => format!("{e}。下面按登记位置列出相关菜单项").into(),
                 None => "正在读取真实菜单…".into(),
@@ -777,14 +857,13 @@ impl AppView {
             let mut card = self.card();
             for (index, row) in self.stage.rows.iter().enumerate() {
                 card = card.child(match row {
-                    Row::Separator => {
-                        div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line).into_any_element()
-                    }
-                    Row::Line { .. } => self.render_line(index, row, cx).into_any_element(),
+                    Row::Separator => div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line).into_any_element(),
+                    Row::Line { .. } => self.render_line(index, row, window, cx).into_any_element(),
                 });
             }
             content = content.child(card);
         }
+        content = content.child(self.add_buttons(cx));
         if !hidden.is_empty() {
             let mut card = self.card();
             for (item, reason) in hidden {
@@ -810,14 +889,10 @@ impl AppView {
             .bg(t.stage)
             .flex()
             .flex_col()
-            .when(self.subject.scene == Scene::File, |el| el.child(self.render_formats(cx)))
-            .child(
-                div().px(px(20.0)).py(px(12.0)).text_size(px(12.5)).text_center().child(format!(
-                    "{}时看到的菜单{}",
-                    self.subject.hint(),
-                    if self.loading && !self.stage.rows.is_empty() { "（正在更新…）" } else { "" }
-                )),
-            )
+            .when(self.page == Page::Root && self.subject.scene == Scene::File, |el| {
+                el.child(self.render_formats(cx))
+            })
+            .child(self.heading(cx))
             .child(
                 div()
                     .id("menu-scroll")
@@ -877,7 +952,7 @@ impl AppView {
     }
 
     /// 真实菜单中的一行：图标与文字和右键时看到的一致
-    fn render_line(&self, index: usize, row: &Row, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn render_line(&self, index: usize, row: &Row, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let t = self.theme;
         let Row::Line { text, submenu, icon, item } = row else {
             unreachable!("分隔线由调用方处理");
@@ -885,6 +960,17 @@ impl AppView {
         let item = item.as_ref().and_then(|id| self.stage.item(id));
         let id = item.map_or_else(|| system_id(text), |i| i.id.clone());
         let selected = self.selected.as_ref() == Some(&id);
+        // 系统提供的位图优先。部分扩展使用自绘菜单，缺图时尝试注册的图标。
+        let image = icon.clone().or_else(|| {
+            let item = item?;
+            if !matches!(item.kind, crate::model::menu::Kind::Packaged { .. })
+                && !(*submenu && item.custom_icon)
+            {
+                return None;
+            }
+            let size = (18.0 * window.scale_factor()).round() as i32;
+            self.icons.get(item.icon.as_ref()?, size)
+        });
         let line = self
             .row(format!("line-{index}"), selected)
             .child(
@@ -894,7 +980,7 @@ impl AppView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .children(icon.clone().map(|image| img(image).size(px(18.0)))),
+                    .children(image.map(|image| img(image).size(px(18.0)))),
             )
             .child(
                 self.row_text(text.clone())
@@ -932,13 +1018,11 @@ impl AppView {
 
     fn item_switch(&self, id: String, item: &MenuItem, cx: &mut Context<Self>) -> Stateful<Div> {
         let target = item.clone();
-        self.switch(id.into(), item.enabled).on_click(cx.listener(
-            move |view, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                view.select(target.id.clone(), cx);
-                view.request(target.clone(), Action::Enable(!target.enabled), cx);
-            },
-        ))
+        self.switch(id.into(), item.enabled).on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            view.select(target.id.clone(), cx);
+            view.request(target.clone(), Action::Enable(!target.enabled), cx);
+        }))
     }
     fn render_restart_bar(&self, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
@@ -956,7 +1040,8 @@ impl AppView {
                 |view, _, _, cx| {
                     view.confirm = Some(Confirm {
                         title: "现在重启资源管理器？".into(),
-                        body: "桌面和任务栏会短暂消失，已打开的文件夹窗口会关闭，正在进行的文件复制会中断。".into(),
+                        body: "桌面和任务栏会短暂消失，已打开的文件夹窗口会关闭，正在进行的文件复制会中断。"
+                            .into(),
                         button: "重启".into(),
                         danger: false,
                         then: Pending::RestartExplorer,
@@ -980,17 +1065,16 @@ impl AppView {
             .flex()
             .flex_col()
             .gap(px(14.0));
+        if let Some(form) = &self.form {
+            return pane.child(self.render_form(form, window, cx));
+        }
+        let pane = pane.children(self.jump(cx));
         let Some(item) = self.selected_item() else {
             let Some(name) = self.selected.as_ref().and_then(|id| id.strip_prefix(SYSTEM_PREFIX)) else {
                 return pane;
             };
             return pane
-                .child(
-                    div()
-                        .text_size(px(17.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(name.to_string()),
-                )
+                .child(div().text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).child(name.to_string()))
                 .child(
                     div()
                         .text_size(px(13.0))
@@ -999,6 +1083,9 @@ impl AppView {
                 );
         };
         let hidden = self.stage.hidden.iter().find(|h| h.item == item.id).map(|h| h.reason);
+        if self.page != Page::Root {
+            return pane.child(self.sub_detail(item, window, cx));
+        }
         let status = match (item.enabled, hidden) {
             (false, _) if item.flags.contains(&Flag::ShowDisabled) => "已禁用，右键时显示为灰色",
             (false, _) => "已禁用，右键时不会显示",
@@ -1011,30 +1098,24 @@ impl AppView {
             (true, Some(_)) => "已启用",
         };
         pane.child(
-            div()
-                .flex()
-                .gap(px(12.0))
-                .child(self.menu_icon(item, 36.0, window))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .child(
-                            div()
-                                .text_size(px(17.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .line_height(px(23.0))
-                                .child(item.name.clone()),
-                        )
-                        .child(div().text_size(px(12.5)).text_color(t.fg_muted).child(status)),
-                ),
+            div().flex().gap(px(12.0)).child(self.menu_icon(item, 36.0, window)).child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(
+                        div()
+                            .text_size(px(17.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .line_height(px(23.0))
+                            .child(item.name.clone()),
+                    )
+                    .child(div().text_size(px(12.5)).text_color(t.fg_muted).child(status)),
+            ),
         )
         .children(self.render_editor(cx))
         .child(self.detail("类型", item.kind_title().into()))
         .when_some(item.file.clone(), |el, file| el.child(self.detail("文件", file)))
-        .when_some(item.command.clone().filter(|c| !c.is_empty()), |el, c| {
-            el.child(self.detail("命令", c))
-        })
+        .when_some(item.command.clone().filter(|c| !c.is_empty()), |el, c| el.child(self.detail("命令", c)))
         .child(self.detail("注册表位置", item.path.clone()))
         .child(self.render_actions(item, cx))
         .when(item.is_shell(), |el| el.child(self.render_shell_options(item, cx)))
@@ -1085,12 +1166,10 @@ impl AppView {
                             self.primary_button("edit-save", "保存")
                                 .on_click(cx.listener(|view, _, _, cx| view.submit_edit(cx))),
                         )
-                        .child(self.button("edit-cancel", "取消").on_click(cx.listener(
-                            |view, _, _, cx| {
-                                view.editor = None;
-                                cx.notify();
-                            },
-                        ))),
+                        .child(self.button("edit-cancel", "取消").on_click(cx.listener(|view, _, _, cx| {
+                            view.editor = None;
+                            cx.notify();
+                        }))),
                 ),
         )
     }
@@ -1099,31 +1178,31 @@ impl AppView {
         let t = self.theme;
         let mut row = div().flex().flex_wrap().gap(px(6.0));
         if item.is_shell() {
-            row = row.child(self.button("act-name", "改名称").on_click(cx.listener(
-                |view, _, window, cx| view.start_edit(Field::Name, window, cx),
-            )));
+            row = row.child(
+                self.button("act-name", "改名称")
+                    .on_click(cx.listener(|view, _, window, cx| view.start_edit(Field::Name, window, cx))),
+            );
             if !item.multi {
-                row = row.child(self.button("act-command", "改命令").on_click(cx.listener(
-                    |view, _, window, cx| view.start_edit(Field::Command, window, cx),
-                )));
+                row = row.child(self.button("act-command", "改命令").on_click(
+                    cx.listener(|view, _, window, cx| view.start_edit(Field::Command, window, cx)),
+                ));
             }
             let target = item.clone();
-            row = row.child(self.button("act-icon", "改图标").on_click(cx.listener(
-                move |view, _, window, cx| view.pick_icon(target.clone(), window, cx),
-            )));
+            row = row.child(self.button("act-icon", "改图标").on_click(
+                cx.listener(move |view, _, window, cx| view.pick_icon(target.clone(), window, cx)),
+            ));
             if item.custom_icon {
                 let target = item.clone();
-                row = row.child(self.button("act-no-icon", "清除图标").on_click(cx.listener(
-                    move |view, _, _, cx| view.request(target.clone(), Action::Icon(None), cx),
-                )));
+                row = row.child(self.button("act-no-icon", "清除图标").on_click(
+                    cx.listener(move |view, _, _, cx| view.request(target.clone(), Action::Icon(None), cx)),
+                ));
             }
         }
         if let Some(file) = item.file.clone() {
             let for_properties = file.clone();
             row = row
                 .child(
-                    self.button("act-file", "文件位置")
-                        .on_click(move |_, _, _| win32::open_location(&file)),
+                    self.button("act-file", "文件位置").on_click(move |_, _, _| win32::open_location(&file)),
                 )
                 .child(
                     self.button("act-properties", "文件属性")
@@ -1148,16 +1227,14 @@ impl AppView {
         }
         if item.can_delete() {
             let target = item.clone();
-            row = row.child(self.button("act-export", "导出备份").on_click(cx.listener(
-                move |view, _, _, cx| view.request(target.clone(), Action::Export, cx),
-            )));
+            row = row.child(self.button("act-export", "导出备份").on_click(
+                cx.listener(move |view, _, _, cx| view.request(target.clone(), Action::Export, cx)),
+            ));
             // 受保护的“打开”菜单不提供删除入口
             if !(item.is_open() && self.config.protect_open) {
                 let target = item.clone();
                 row = row.child(self.button("act-delete", "删除").text_color(t.danger).on_click(
-                    cx.listener(move |view, _, _, cx| {
-                        view.request(target.clone(), Action::Delete, cx)
-                    }),
+                    cx.listener(move |view, _, _, cx| view.request(target.clone(), Action::Delete, cx)),
                 ));
             }
         }
@@ -1168,18 +1245,12 @@ impl AppView {
     fn render_shell_options(&self, item: &MenuItem, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
         let mut positions = div().flex().gap(px(6.0));
-        for (label, position) in [
-            ("默认", Position::Default),
-            ("置顶", Position::Top),
-            ("置底", Position::Bottom),
-        ] {
+        for (label, position) in
+            [("默认", Position::Default), ("置顶", Position::Top), ("置底", Position::Bottom)]
+        {
             let target = item.clone();
             let active = item.position == position;
-            let button = if active {
-                self.primary_button(label, label)
-            } else {
-                self.button(label, label)
-            };
+            let button = if active { self.primary_button(label, label) } else { self.button(label, label) };
             positions = positions.child(button.on_click(cx.listener(move |view, _, _, cx| {
                 if !active {
                     view.request(target.clone(), Action::Position(position), cx);
@@ -1250,11 +1321,9 @@ impl AppView {
                 .child(control)
         };
         let mut modes = div().flex().gap(px(6.0));
-        for (label, mode) in [
-            ("跟随系统", ThemeMode::System),
-            ("浅色", ThemeMode::Light),
-            ("深色", ThemeMode::Dark),
-        ] {
+        for (label, mode) in
+            [("跟随系统", ThemeMode::System), ("浅色", ThemeMode::Light), ("深色", ThemeMode::Dark)]
+        {
             let button = if self.config.theme == mode {
                 self.primary_button(label, label)
             } else {
@@ -1311,13 +1380,16 @@ impl AppView {
                     }))
                     .into_any_element(),
             ))
-            .child(row(
-                concat!("MenuStage ", env!("CARGO_PKG_VERSION")),
-                "开源协议 GPL-3.0。菜单规则与名称字典来自 BluePointLilac 的 ContextMenuManager",
-                self.button("open-repo", "项目主页")
-                    .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY")))
-                    .into_any_element(),
-            ).border_b_0());
+            .child(
+                row(
+                    concat!("MenuStage ", env!("CARGO_PKG_VERSION")),
+                    "开源协议 GPL-3.0。菜单规则与名称字典来自 BluePointLilac 的 ContextMenuManager",
+                    self.button("open-repo", "项目主页")
+                        .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY")))
+                        .into_any_element(),
+                )
+                .border_b_0(),
+            );
         div()
             .id("settings")
             .flex_1()
@@ -1350,7 +1422,10 @@ impl AppView {
                     .flex_col()
                     .gap(px(10.0))
                     .child(
-                        div().text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).child(confirm.title.clone()),
+                        div()
+                            .text_size(px(16.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(confirm.title.clone()),
                     )
                     .child(div().text_size(px(13.5)).line_height(px(21.0)).child(confirm.body.clone()))
                     .child(
@@ -1375,35 +1450,28 @@ impl AppView {
 
     fn render_notice(&self, notice: &Notice, cx: &mut Context<Self>) -> Div {
         let t = self.theme;
-        div()
-            .absolute()
-            .bottom(px(20.0))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .max_w(px(640.0))
-                    .px(px(16.0))
-                    .py(px(10.0))
-                    .rounded(px(8.0))
-                    .bg(t.card)
-                    .border_1()
-                    .border_color(if notice.error { t.danger } else { t.line })
-                    .shadow_lg()
-                    .text_size(px(13.0))
-                    .when(notice.error, |el| el.text_color(t.danger))
-                    .cursor_pointer()
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|view, _, _, cx| {
-                            view.notice = None;
-                            cx.notify();
-                        }),
-                    )
-                    .child(notice.text.clone()),
-            )
+        div().absolute().bottom(px(20.0)).left_0().right_0().flex().justify_center().child(
+            div()
+                .max_w(px(640.0))
+                .px(px(16.0))
+                .py(px(10.0))
+                .rounded(px(8.0))
+                .bg(t.card)
+                .border_1()
+                .border_color(if notice.error { t.danger } else { t.line })
+                .shadow_lg()
+                .text_size(px(13.0))
+                .when(notice.error, |el| el.text_color(t.danger))
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|view, _, _, cx| {
+                        view.notice = None;
+                        cx.notify();
+                    }),
+                )
+                .child(notice.text.clone()),
+        )
     }
 }
 
@@ -1414,33 +1482,9 @@ fn system_id(text: &str) -> String {
     format!("{SYSTEM_PREFIX}{text}")
 }
 
-/// 在后台线程执行修改，成功时可返回一句提示
-fn apply(item: &MenuItem, action: &Action, auto_backup: bool) -> io::Result<Option<String>> {
-    match action {
-        Action::Enable(on) => menu::set_enabled(item, *on)?,
-        Action::Rename(name) => menu::set_name(item, name)?,
-        Action::Command(command) => menu::set_command(item, command)?,
-        Action::Icon(location) => menu::set_icon(item, location.as_deref())?,
-        Action::Position(position) => menu::set_position(item, *position)?,
-        Action::Flag(flag, on) => menu::set_flag(item, *flag, *on)?,
-        Action::Delete => {
-            menu::delete(item, auto_backup)?;
-            return Ok(Some(format!("已删除“{}”", item.name)));
-        }
-        Action::Export => {
-            let file = backup::export_auto(&item.path, &item.name)?;
-            return Ok(Some(format!("已导出到 {}", file.display())));
-        }
-    }
-    Ok(None)
-}
-
-/// 把系统错误换成用户看得懂的说法
 fn describe(error: &io::Error) -> String {
     match error.kind() {
-        io::ErrorKind::PermissionDenied => {
-            "没有权限修改这个菜单，它可能受安全软件保护".to_string()
-        }
+        io::ErrorKind::PermissionDenied => "没有权限修改这个菜单，它可能受安全软件保护".to_string(),
         io::ErrorKind::NotFound => "这个菜单已经不存在了，列表已刷新".to_string(),
         _ => error.to_string(),
     }

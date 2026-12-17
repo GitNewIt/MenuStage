@@ -16,10 +16,7 @@ fn split(path: &str) -> io::Result<(HKEY, &str)> {
         "HKEY_CURRENT_USER" => HKEY_CURRENT_USER,
         "HKEY_LOCAL_MACHINE" => HKEY_LOCAL_MACHINE,
         _ => {
-            return Err(io::Error::new(
-                ErrorKind::InvalidInput,
-                format!("不支持的注册表根键：{root}"),
-            ));
+            return Err(io::Error::new(ErrorKind::InvalidInput, format!("不支持的注册表根键：{root}")));
         }
     };
     Ok((hkey, sub))
@@ -46,9 +43,7 @@ pub fn exists(path: &str) -> bool {
 
 /// 列出子项名（按系统枚举顺序，即字母序）；项不存在时返回空列表
 pub fn sub_keys(path: &str) -> Vec<String> {
-    open(path)
-        .map(|k| k.enum_keys().flatten().collect())
-        .unwrap_or_default()
+    open(path).map(|k| k.enum_keys().flatten().collect()).unwrap_or_default()
 }
 
 /// 值是否存在（数据为空字符串也算存在）
@@ -95,15 +90,9 @@ fn open_write(path: &str) -> io::Result<RegKey> {
 pub fn set_string(path: &str, name: &str, data: &str) -> io::Result<()> {
     with_access(path, || {
         let key = open_write(path)?;
-        let expand = key
-            .get_raw_value(name)
-            .is_ok_and(|v| v.vtype == REG_EXPAND_SZ);
+        let expand = key.get_raw_value(name).is_ok_and(|v| v.vtype == REG_EXPAND_SZ);
         if expand {
-            let bytes = data
-                .encode_utf16()
-                .chain([0])
-                .flat_map(u16::to_le_bytes)
-                .collect::<Vec<u8>>();
+            let bytes = data.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<u8>>();
             let value = RegValue { bytes: bytes.into(), vtype: REG_EXPAND_SZ };
             key.set_raw_value(name, &value)
         } else {
@@ -162,4 +151,26 @@ pub fn move_tree(src: &str, dst: &str) -> io::Result<()> {
         open(src)?.copy_tree("", &target)
     })?;
     delete_tree(src)
+}
+
+/// 只初始化新项，避免并发添加时覆盖现有命令。失败时只清理本次创建的项。
+pub fn insert(path: &str, init: impl FnOnce(&RegKey) -> io::Result<()>) -> io::Result<()> {
+    let (root, sub) = split(path)?;
+    let root = RegKey::predef(root);
+    let (key, state) = root.create_subkey(sub)?;
+    if state != REG_CREATED_NEW_KEY {
+        return Err(io::Error::other("已有同名项目，请刷新列表"));
+    }
+    let result = init(&key);
+    if result.is_err() {
+        drop(key);
+        let _ = root.delete_subkey_all(sub);
+    }
+    result
+}
+pub fn rename(path: &str, name: &str) -> io::Result<()> {
+    let (root, sub) = split(parent(path))?;
+    RegKey::predef(root)
+        .open_subkey_with_flags(sub, KEY_WRITE | KEY_READ)?
+        .rename_subkey(key_name(path), name)
 }

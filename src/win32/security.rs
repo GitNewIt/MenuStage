@@ -10,10 +10,9 @@ use windows::Win32::Security::Authorization::{
 };
 use windows::Win32::Security::{
     ACL, AdjustTokenPrivileges, CreateWellKnownSid, DACL_SECURITY_INFORMATION, GetTokenInformation,
-    LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
-    PSID, SE_PRIVILEGE_ENABLED, SECURITY_MAX_SID_SIZE, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-    TOKEN_ADJUST_PRIVILEGES, TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY, TokenElevation,
-    WinBuiltinAdministratorsSid,
+    LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SE_PRIVILEGE_ENABLED, SECURITY_MAX_SID_SIZE, SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_ADJUST_PRIVILEGES,
+    TOKEN_ELEVATION, TOKEN_PRIVILEGES, TOKEN_QUERY, TokenElevation, WinBuiltinAdministratorsSid,
 };
 use windows::Win32::System::Registry::KEY_ALL_ACCESS;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -21,11 +20,14 @@ use windows::core::{PCWSTR, PWSTR, w};
 
 /// 当前进程是否以管理员身份运行
 pub fn is_elevated() -> bool {
+    elevation().unwrap_or(false)
+}
+
+/// 菜单读取进程必须分清“未提权”和“无法查询”，避免误用管理员权限加载扩展。
+pub(super) fn elevation() -> windows::core::Result<bool> {
     unsafe {
         let mut token = HANDLE::default();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
-            return false;
-        }
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
         let mut info = TOKEN_ELEVATION::default();
         let mut size = 0;
         let ok = GetTokenInformation(
@@ -36,39 +38,27 @@ pub fn is_elevated() -> bool {
             &mut size,
         );
         let _ = CloseHandle(token);
-        ok.is_ok() && info.TokenIsElevated != 0
+        ok.map(|_| info.TokenIsElevated != 0)
     }
 }
 
 fn check(code: WIN32_ERROR) -> io::Result<()> {
-    if code == ERROR_SUCCESS {
-        Ok(())
-    } else {
-        Err(io::Error::from_raw_os_error(code.0 as i32))
-    }
+    if code == ERROR_SUCCESS { Ok(()) } else { Err(io::Error::from_raw_os_error(code.0 as i32)) }
 }
 
 /// 启用“取得所有权”特权。管理员令牌里有这个特权，但默认是关闭的
 fn enable_take_ownership() -> io::Result<()> {
     unsafe {
         let mut token = HANDLE::default();
-        OpenProcessToken(
-            GetCurrentProcess(),
-            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
-            &mut token,
-        )?;
+        OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token)?;
         let mut luid = LUID::default();
-        let result = LookupPrivilegeValueW(None, w!("SeTakeOwnershipPrivilege"), &mut luid)
-            .and_then(|_| {
-                let privileges = TOKEN_PRIVILEGES {
-                    PrivilegeCount: 1,
-                    Privileges: [LUID_AND_ATTRIBUTES {
-                        Luid: luid,
-                        Attributes: SE_PRIVILEGE_ENABLED,
-                    }],
-                };
-                AdjustTokenPrivileges(token, false, Some(&privileges), 0, None, None)
-            });
+        let result = LookupPrivilegeValueW(None, w!("SeTakeOwnershipPrivilege"), &mut luid).and_then(|_| {
+            let privileges = TOKEN_PRIVILEGES {
+                PrivilegeCount: 1,
+                Privileges: [LUID_AND_ATTRIBUTES { Luid: luid, Attributes: SE_PRIVILEGE_ENABLED }],
+            };
+            AdjustTokenPrivileges(token, false, Some(&privileges), 0, None, None)
+        });
         let _ = CloseHandle(token);
         Ok(result?)
     }
@@ -77,10 +67,7 @@ fn enable_take_ownership() -> io::Result<()> {
 /// 接管注册表项及其子项：所有者改为管理员组，并追加管理员组完全控制，保留原有权限规则
 pub fn take_registry_ownership(path: &str) -> io::Result<()> {
     if !is_elevated() {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "需要管理员权限",
-        ));
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "需要管理员权限"));
     }
     enable_take_ownership()?;
     take_recursive(path)

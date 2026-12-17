@@ -4,14 +4,13 @@
 //! 因此不去模拟规则，而是创建一个隐藏的文件夹视图，直接向它索取右键菜单。
 //!
 //! 这会把第三方扩展 DLL 加载进来，其中可能有崩溃或卡死的，所以放在子进程里做：
-//! 主程序用 `--probe` 参数启动自己，子进程每得到一部分结果就输出一行 JSON，
+//! 主程序用 `--probe-pipe` 参数启动自己，子进程经本地管道逐行返回 JSON，
 //! 这样即使中途崩溃，已经输出的内容仍然可用。
 
 use super::{icon, to_wide};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Write};
-use std::os::windows::process::CommandExt;
-use std::process::{Command, Stdio};
+mod worker;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::HBITMAP;
@@ -22,22 +21,19 @@ use windows::Win32::System::Ole::{IObjectWithSite, OleInitialize};
 use windows::Win32::System::Registry::{HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegOpenKeyExW};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, BHID_SFUIObject, CMF_CANRENAME, CMF_EXPLORE, CMF_NORMAL,
-    ExplorerBrowser, FOLDERSETTINGS, FVM_DETAILS, FWF_DESKTOP, FWF_NONE, GCS_VERBW,
-    IContextMenu, IExplorerBrowser, IExplorerCommand, IShellExtInit, IShellItem,
-    IShellItemArray, IShellView, SHCreateItemFromParsingName,
-    FOLDERID_Desktop, KF_FLAG_DEFAULT, SHCreateShellItemArrayFromShellItem, SHGetIDListFromObject,
+    BHID_DataObject, BHID_SFUIObject, CMF_CANRENAME, CMF_EXPLORE, CMF_NORMAL, ExplorerBrowser,
+    FOLDERID_Desktop, FOLDERSETTINGS, FVM_DETAILS, FWF_DESKTOP, FWF_NONE, GCS_VERBW, IContextMenu,
+    IExplorerBrowser, IExplorerCommand, IShellExtInit, IShellItem, IShellItemArray, IShellView,
+    KF_FLAG_DEFAULT, SHCreateItemFromParsingName, SHCreateShellItemArrayFromShellItem, SHGetIDListFromObject,
     SHGetKnownFolderItem, SVGIO_BACKGROUND,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreatePopupMenu, CreateWindowExW, DestroyMenu, DispatchMessageW, GetMenuItemCount,
-    GetMenuItemInfoW, HMENU, MENUITEMINFOW, MFT_SEPARATOR, MIIM_BITMAP, MIIM_FTYPE, MIIM_ID,
-    MIIM_STRING, MIIM_SUBMENU, MSG, PM_REMOVE, PeekMessageW, TranslateMessage, WINDOW_EX_STYLE,
-    WS_POPUP,
+    CreatePopupMenu, CreateWindowExW, DestroyMenu, DispatchMessageW, GetMenuItemCount, GetMenuItemInfoW,
+    HMENU, MENUITEMINFOW, MFT_SEPARATOR, MIIM_BITMAP, MIIM_FTYPE, MIIM_ID, MIIM_STRING, MIIM_SUBMENU, MSG,
+    PM_REMOVE, PeekMessageW, TranslateMessage, WINDOW_EX_STYLE, WS_POPUP,
 };
 use windows::core::{GUID, Interface, PCWSTR, PSTR, PWSTR, w};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// 子进程的总时限。正常在 1~2 秒内完成
 const TIMEOUT: Duration = Duration::from_secs(12);
 /// 单个步骤的时限，超过即认为卡死
@@ -64,7 +60,7 @@ pub struct Bitmap {
 }
 
 /// 真实菜单中的一行
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub separator: bool,
     /// 原始文本，含加速键标记
@@ -125,15 +121,7 @@ pub fn read(target: &Target, handlers: Vec<String>) -> io::Result<RealMenu> {
 
 /// 运行一个子进程，返回它是否正常完成全部工作
 fn run_child(request: &Request, menu: &mut RealMenu, deadline: Instant) -> io::Result<bool> {
-    let mut child = Command::new(std::env::current_exe()?)
-        .arg("--probe")
-        .arg(serde_json::to_string(request)?)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()?;
-    let stdout = child.stdout.take().expect("已设置管道");
+    let stdout = worker::start(request, deadline)?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -159,17 +147,37 @@ fn run_child(request: &Request, menu: &mut RealMenu, deadline: Instant) -> io::R
             Err(_) => break,
         }
     }
-    // 有些扩展会让进程无法正常退出，拿到结果后一律结束它
-    let _ = child.kill();
-    let _ = child.wait();
     Ok(finished)
 }
 // ==================== 子进程一侧 ====================
 
 /// 子进程入口
+pub fn serve(id: &str) {
+    // 此入口只用于独立读取进程，输出已刷入管道，无须等待第三方扩展的后台线程。
+    std::process::exit(if worker::serve(id).is_ok() { 0 } else { 1 });
+}
+
 pub fn run(request: &str) {
+    // 诊断入口也使用相同的普通权限查询路径，并保留逐行 JSON 输出。
+    let Ok(request) = serde_json::from_str::<Request>(request) else { return };
+    let mut pipe = match worker::start(&request, Instant::now() + TIMEOUT) {
+        Ok(pipe) => pipe,
+        Err(e) => {
+            eprintln!("{e}");
+            return;
+        }
+    };
+    let _ = io::copy(&mut pipe, &mut io::stdout().lock());
+}
+fn run_to(request: &str, out: &mut impl Write) {
     let Ok(request) = serde_json::from_str::<Request>(request) else {
         return;
+    };
+    let mut emit = |message: &Message| {
+        if let Ok(line) = serde_json::to_string(message) {
+            let _ = writeln!(out, "{line}");
+            let _ = out.flush();
+        }
     };
     unsafe {
         let _ = OleInitialize(None);
@@ -185,14 +193,6 @@ pub fn run(request: &str) {
         }
     }
     emit(&Message::Done);
-}
-
-fn emit(message: &Message) {
-    if let Ok(line) = serde_json::to_string(message) {
-        let mut out = io::stdout().lock();
-        let _ = writeln!(out, "{line}");
-        let _ = out.flush();
-    }
 }
 
 /// 隐藏的文件夹视图。部分菜单只在“确实处于资源管理器窗口中”时才出现，需要它提供环境
@@ -245,8 +245,7 @@ impl Host {
                 None,
                 None,
             )?;
-            let browser: IExplorerBrowser =
-                CoCreateInstance(&ExplorerBrowser, None, CLSCTX_INPROC_SERVER)?;
+            let browser: IExplorerBrowser = CoCreateInstance(&ExplorerBrowser, None, CLSCTX_INPROC_SERVER)?;
             let settings = FOLDERSETTINGS {
                 ViewMode: FVM_DETAILS.0 as u32,
                 fFlags: if desktop { FWF_DESKTOP.0 } else { FWF_NONE.0 } as u32,
@@ -276,8 +275,7 @@ impl Host {
                     let menu: IContextMenu = view.GetItemObject(SVGIO_BACKGROUND)?;
                     // 告诉菜单它在资源管理器窗口里，否则“仅在资源管理器窗口显示”的菜单会缺失。
                     // 桌面不算资源管理器窗口，不能这样做，否则会多出菜单、顺序也会变
-                    if let (Target::Background(_), Ok(site)) =
-                        (&self.target, menu.cast::<IObjectWithSite>())
+                    if let (Target::Background(_), Ok(site)) = (&self.target, menu.cast::<IObjectWithSite>())
                     {
                         let _ = site.SetSite(view);
                     }
@@ -373,23 +371,36 @@ fn pump(duration: Duration) {
     }
 }
 
+/// 比较完整菜单快照，连续两轮不变才允许提前结束。
+#[derive(Default)]
+struct Snapshot {
+    rows: Option<Vec<Entry>>,
+    unchanged: usize,
+}
+impl Snapshot {
+    fn update(&mut self, next: Vec<Entry>, mut emit: impl FnMut(&[Entry])) {
+        if self.rows.as_ref() == Some(&next) {
+            self.unchanged += 1;
+        } else {
+            self.unchanged = 0;
+            emit(&next);
+            self.rows = Some(next);
+        }
+    }
+}
+
 /// 反复查询直到菜单稳定
 ///
 /// 新式扩展运行在另外的进程里，第一次查询时往往还没准备好，系统会先跳过它们，
-/// 稍后再查才会出现。至少等 1 秒，并且连续两次结果一致才算稳定。
-unsafe fn settle(menu: &IContextMenu, on_change: impl Fn(&[Entry])) {
+/// 稍后再查才会出现。至少等 1 秒，并且连续两个查询间隔内容不变才算稳定。
+unsafe fn settle(menu: &IContextMenu, mut on_change: impl FnMut(&[Entry])) {
     let start = Instant::now();
-    let mut entries = unsafe { query(menu) };
-    on_change(&entries);
+    let mut snapshot = Snapshot::default();
+    snapshot.update(unsafe { query(menu) }, &mut on_change);
     while start.elapsed() < Duration::from_millis(3000) {
         pump(Duration::from_millis(300));
-        let next = unsafe { query(menu) };
-        let same = next.len() == entries.len();
-        if !same {
-            on_change(&next);
-        }
-        entries = next;
-        if same && start.elapsed() >= Duration::from_millis(1000) {
+        snapshot.update(unsafe { query(menu) }, &mut on_change);
+        if snapshot.unchanged >= 2 && start.elapsed() >= Duration::from_millis(1000) {
             break;
         }
     }
@@ -459,10 +470,36 @@ unsafe fn query(menu: &IContextMenu) -> Vec<Entry> {
         };
         let flags = CMF_NORMAL | CMF_EXPLORE | CMF_CANRENAME;
         let _ = menu.QueryContextMenu(popup, 0, FIRST_ID, 0x7FFF, flags);
-        let entries = (0..GetMenuItemCount(Some(popup)))
-            .filter_map(|i| read_entry(menu, popup, i as u32))
-            .collect();
+        let entries =
+            (0..GetMenuItemCount(Some(popup))).filter_map(|i| read_entry(menu, popup, i as u32)).collect();
         let _ = DestroyMenu(popup);
         entries
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn same_count_reordering_and_late_bitmap_are_updates() {
+        let mut state = Snapshot::default();
+        let mut rows = vec![
+            Entry { text: "IDE".into(), ..Default::default() },
+            Entry { text: "WinRAR".into(), ..Default::default() },
+        ];
+        let mut results = vec![];
+        let mut collect = |entries: &[Entry]| results.push(entries.to_vec());
+        state.update(rows.clone(), &mut collect);
+        rows.reverse();
+        state.update(rows.clone(), &mut collect);
+        state.update(rows.clone(), &mut collect);
+        rows[0].icon = Some(Bitmap { width: 1, height: 1, data: "ffffffff".into() });
+        state.update(rows.clone(), &mut collect);
+        assert_eq!(state.unchanged, 0);
+        state.update(rows.clone(), &mut collect);
+        state.update(rows.clone(), &mut collect);
+        assert_eq!(state.unchanged, 2);
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[2], rows);
     }
 }

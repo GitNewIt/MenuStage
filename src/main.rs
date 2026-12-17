@@ -17,6 +17,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // 内部用途：作为子进程读取真实菜单，必须先于提权与单实例检查
     if let [flag, request] = args.as_slice() {
+        if flag == "--probe-pipe" {
+            return win32::probe::serve(request);
+        }
         if flag == "--probe" {
             return win32::probe::run(request);
         }

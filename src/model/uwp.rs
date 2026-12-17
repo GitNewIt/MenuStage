@@ -94,6 +94,16 @@ fn declared_verbs(doc: &roxmltree::Document) -> Vec<(String, String)> {
         .collect()
 }
 
+/// 商店 Logo 可能是纯白占位图。按命令的 CLSID 找所属应用，避免多应用包串图标。
+fn app_logo(doc: &roxmltree::Document, id: &str) -> Option<String> {
+    let verb = doc.descendants().find(|n| {
+        n.tag_name().name() == "Verb" && n.attribute("Clsid").and_then(guid::parse).as_deref() == Some(id)
+    })?;
+    let app = verb.ancestors().find(|n| n.tag_name().name() == "Application")?;
+    let visual = app.children().find(|n| n.tag_name().name() == "VisualElements")?;
+    visual.attribute("Square44x44Logo").map(str::to_owned)
+}
+
 fn read_manifest(package: &str, dir: &Path, source: &str, out: &mut Vec<PackagedMenu>) {
     let Ok(doc) = roxmltree::Document::parse(source) else {
         return;
@@ -119,10 +129,10 @@ fn read_manifest(package: &str, dir: &Path, source: &str, out: &mut Vec<Packaged
         out.push(PackagedMenu {
             file: reg::get_string(&class, "DllPath").and_then(|p| resolve_file(package, &p)),
             package: package.to_string(),
-            guid: id,
             item_type,
             name,
-            logo: logo.clone(),
+            logo: app_logo(&doc, &id).and_then(|s| find_logo(dir, &s)).or_else(|| logo.clone()),
+            guid: id,
         });
     }
 }
@@ -170,6 +180,15 @@ pub fn class_file(prefix: &str, id: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn selects_icon_from_matching_application() {
+        let xml = r#"<Package><Logo>StoreLogo.png</Logo>
+        <Application><VisualElements Square44x44Logo="Other.png"/></Application>
+        <Application><VisualElements Square44x44Logo="Menu.png"/><Extensions>
+        <Verb Clsid="{9F156763-7844-4DC4-B2B1-901F640F5155}"/></Extensions></Application></Package>"#;
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        assert_eq!(app_logo(&doc, "9f156763-7844-4dc4-b2b1-901f640f5155").as_deref(), Some("Menu.png"));
+    }
     #[test]
     fn reads_verbs_regardless_of_namespace() {
         let xml = r#"<Package xmlns="a" xmlns:d4="b" xmlns:d5="c"><Extensions>

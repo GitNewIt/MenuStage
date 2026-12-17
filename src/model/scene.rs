@@ -10,16 +10,18 @@ use std::path::{Path, PathBuf};
 pub enum Group {
     Common,
     FileType,
+    Sub,
     Settings,
 }
 
 impl Group {
-    pub const ALL: [Group; 3] = [Group::Common, Group::FileType, Group::Settings];
+    pub const ALL: [Group; 4] = [Group::Common, Group::FileType, Group::Sub, Group::Settings];
 
     pub fn title(self) -> &'static str {
         match self {
             Group::Common => "常用场景",
             Group::FileType => "文件类型",
+            Group::Sub => "子菜单",
             Group::Settings => "程序设置",
         }
     }
@@ -27,11 +29,9 @@ impl Group {
     pub fn scenes(self) -> &'static [Scene] {
         use Scene::*;
         match self {
-            Group::Common => {
-                &[File, Folder, Background, Desktop, Drive, Computer, RecycleBin, Library]
-            }
+            Group::Common => &[File, Folder, Background, Desktop, Drive, Computer, RecycleBin, Library],
             Group::FileType => &[LnkFile, UwpLnk, ExeFile, UnknownType],
-            Group::Settings => &[],
+            Group::Sub | Group::Settings => &[],
         }
     }
 }
@@ -146,9 +146,9 @@ impl Subject {
     fn extension(&self) -> Option<String> {
         match (self.scene, &self.sample) {
             (Scene::File, Sample::Extension(ext)) => Some(ext.to_string()),
-            (Scene::File, Sample::Path(path)) => Path::new(path)
-                .extension()
-                .map(|e| format!(".{}", e.to_string_lossy().to_lowercase())),
+            (Scene::File, Sample::Path(path)) => {
+                Path::new(path).extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
+            }
             (Scene::LnkFile, _) => Some(".lnk".into()),
             (Scene::ExeFile, _) => Some(".exe".into()),
             _ => None,
@@ -183,11 +183,9 @@ impl Subject {
             Scene::RecycleBin => {
                 vec![r"CLSID\{645FF040-5081-101B-9F08-00AA002F954E}".into(), "Folder".into()]
             }
-            Scene::Library => {
-                ["LibraryFolder", r"LibraryFolder\Background", "UserLibraryFolder", "Folder"]
-                    .map(String::from)
-                    .into()
-            }
+            Scene::Library => ["LibraryFolder", r"LibraryFolder\Background", "UserLibraryFolder", "Folder"]
+                .map(String::from)
+                .into(),
             Scene::UwpLnk => vec!["Launcher.ImmersiveApplication".into()],
         };
         let mut seen = Vec::new();
@@ -282,8 +280,7 @@ fn sample_folder() -> io::Result<String> {
 }
 
 fn find_shortcut(dir: &Path, depth: usize) -> Option<PathBuf> {
-    let entries: Vec<PathBuf> =
-        std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
+    let entries: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
     let is_lnk = |p: &&PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk"));
     if let Some(found) = entries.iter().find(is_lnk) {
         return Some(found.clone());
