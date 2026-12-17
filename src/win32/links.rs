@@ -141,6 +141,12 @@ pub fn regroup(p: &Path, group: &Path) -> io::Result<PathBuf> {
 pub fn hidden(p: &Path) -> io::Result<bool> {
     Ok(p.symlink_metadata()?.file_attributes() & 2 != 0)
 }
+/// 分别设置隐藏和系统属性，其余属性不变
+pub fn set_visibility(p: &Path, hidden: bool, system: bool) -> io::Result<()> {
+    let attr = p.symlink_metadata()?.file_attributes() & !HIDDEN_SYSTEM;
+    let attr = attr | if hidden { 2 } else { 0 } | if system { 4 } else { 0 };
+    set_attributes(p, if attr == 0 { NORMAL } else { attr })
+}
 pub fn hide(p: &Path, on: bool) -> io::Result<()> {
     let attr = p.symlink_metadata()?.file_attributes();
     set_attributes(p, if on { attr | 2 } else { attr & !2 })

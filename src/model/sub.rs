@@ -2,6 +2,7 @@
 use super::{
     backup,
     menu::{self, Flag, Icon, Kind, MenuItem, Position},
+    preset::{self, Preset},
     reg,
     scene::{Scene, Subject},
     stage::{Row, Stage},
@@ -52,6 +53,8 @@ pub enum Action {
     NewGroup,
     ResetGroup,
     Toggle(Toggle, bool),
+    /// 打开或关闭一个常用菜单，字段依次为注册表位置、菜单、开关
+    Preset(String, &'static Preset, bool),
 }
 /// 子菜单的系统级开关
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,11 +393,7 @@ fn new_entry(ext: &str) -> Option<MenuItem> {
         .and_then(|s| text::resolve(&s))
         .unwrap_or(type_name(&c)?);
     // 系统资源中的快捷键后缀只用于 Explorer 菜单，不属于文件类型名。
-    let label = name
-        .rsplit_once("(&")
-        .filter(|(_, suffix)| suffix.ends_with(')') && suffix.chars().count() == 2)
-        .map_or(name.as_str(), |(base, _)| base.trim_end());
-    let mut it = entry(&p, &text::strip_mnemonic(label));
+    let mut it = entry(&p, &text::plain_label(&name));
     it.id = ext.into();
     it.enabled = reg::key_name(&p) == "ShellNew";
     it.file = reg::get_string(&format!(r"{c}\shell\open\command"), "").and_then(|s| text::extract_file(&s));
@@ -448,7 +447,7 @@ pub fn destination(subject: &Subject) -> String {
     let base = match subject.scene {
         Scene::File => match &subject.sample {
             super::scene::Sample::Extension(e) => format!(r"HKEY_CLASSES_ROOT\SystemFileAssociations\{e}"),
-            super::scene::Sample::Path(p) => Path::new(p)
+            super::scene::Sample::Path(_, p) => Path::new(p)
                 .extension()
                 .map(|e| format!(r"HKEY_CLASSES_ROOT\SystemFileAssociations\.{}", e.to_string_lossy()))
                 .unwrap_or_else(|| r"HKEY_CLASSES_ROOT\Unknown".into()),
@@ -746,6 +745,9 @@ impl Page {
         let p = &it.path;
         if let Action::Add(d) = a {
             return self.add(subject, d, false).map(Some);
+        }
+        if let Action::Preset(base, p, on) = a {
+            return preset::set(base, p, *on, auto);
         }
         if let Action::Toggle(t, on) = a {
             return t.set(*on).map(|_| None);

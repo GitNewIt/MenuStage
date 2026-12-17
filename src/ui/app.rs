@@ -15,7 +15,9 @@ use crate::model::scene::{COMMON_EXTENSIONS, Group, Sample, Scene, Subject};
 use crate::model::stage::{self, Row, Stage};
 use crate::model::{
     backup::{self, Record},
-    guid, uwp,
+    guid,
+    preset::{self, Entry as PresetEntry},
+    uwp,
 };
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::theme::Theme;
@@ -83,6 +85,8 @@ pub struct AppView {
     last_sub: Page,
     trail: Vec<(Page, String, String)>,
     form: Option<Form>,
+    /// 右侧的常用菜单面板；None 表示没有打开
+    presets: Option<Vec<PresetEntry>>,
     /// 当前右键的对象
     subject: Subject,
     stage: Stage,
@@ -118,6 +122,7 @@ impl AppView {
             last_sub: Page::New,
             trail: vec![],
             form: None,
+            presets: None,
             subject: Subject { scene: Scene::File, sample: Sample::Extension(".txt") },
             stage: Stage::default(),
             visited: Vec::new(),
@@ -135,6 +140,7 @@ impl AppView {
             menu_scroll: ScrollHandle::new(),
         };
         view.reload(cx);
+        win32::action::accept_drops(win32::window_handle(window));
         cx.observe_window_activation(window, |view, window, cx| {
             // 切回窗口时同步一次系统颜色（用户可能刚在系统设置里改过）
             if window.is_window_active() {
@@ -150,6 +156,9 @@ impl AppView {
                 let alive = this.update(cx, |view, cx| {
                     if view.icons.poll() {
                         cx.notify();
+                    }
+                    if let Some(path) = win32::action::take_dropped() {
+                        view.open_path(path, cx);
                     }
                 });
                 if alive.is_err() {
@@ -183,6 +192,9 @@ impl AppView {
         self.generation += 1;
         let (generation, subject) = (self.generation, self.subject.clone());
         self.loading = true;
+        if self.presets.is_some() {
+            self.load_presets(cx);
+        }
         let page = self.page.clone();
         cx.spawn(async move |this, cx| {
             let query = subject.clone();
@@ -215,6 +227,23 @@ impl AppView {
         cx.notify();
     }
 
+    /// 打开常用菜单面板，或刷新其中的开关状态
+    fn load_presets(&mut self, cx: &mut Context<Self>) {
+        let subject = self.subject.clone();
+        cx.spawn(async move |this, cx| {
+            let query = subject.clone();
+            let list = cx.background_executor().spawn(async move { preset::list(&query) }).await;
+            let _ = this.update(cx, |view, cx| {
+                // 读取期间可能已关闭面板或换了场景
+                if view.presets.is_some() && view.subject == subject {
+                    view.presets = Some(list);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     /// 选中项已经不在列表里时，改选第一个可管理的菜单项
     fn ensure_selection(&mut self) {
         let valid = self.selected.as_ref().is_some_and(|id| {
@@ -245,7 +274,8 @@ impl AppView {
     }
 
     fn select(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.form.take().is_some() || self.selected.as_ref() != Some(&id) {
+        let panel = self.form.take().is_some() | self.presets.take().is_some();
+        if panel || self.selected.as_ref() != Some(&id) {
             self.selected = Some(id);
             self.editor = None;
             cx.notify();
@@ -259,6 +289,7 @@ impl AppView {
         self.page = Page::Root;
         self.trail.clear();
         self.form = None;
+        self.presets = None;
         match self.group {
             Group::Common => self.last_scene[0] = subject.scene,
             Group::FileType => self.last_scene[1] = subject.scene,
@@ -279,9 +310,21 @@ impl AppView {
     }
 
     fn switch_scene(&mut self, scene: Scene, cx: &mut Context<Self>) {
-        // 保留“文件”场景选过的格式，切回来时仍然有效
-        let sample = self.subject.sample.clone();
-        self.switch_subject(Subject { scene, sample }, cx);
+        // 保留选过的格式或拖入的对象，切回来时仍然有效
+        self.switch_subject(self.subject.with_scene(scene), cx);
+    }
+
+    /// 查看某个具体的文件、文件夹或磁盘，自动切到对应的场景
+    fn open_path(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.confirm.is_some() {
+            return;
+        }
+        let subject = Subject::of_path(path);
+        self.group =
+            if Group::FileType.scenes().contains(&subject.scene) { Group::FileType } else { Group::Common };
+        self.editor = None;
+        self.switch_subject(subject, cx);
+        cx.notify();
     }
 
     /// 让用户选择一个文件，以它为例显示菜单
@@ -299,9 +342,7 @@ impl AppView {
             let Some(path) = paths.first().map(|p| p.display().to_string()) else {
                 return;
             };
-            let _ = this.update(cx, |view, cx| {
-                view.switch_subject(Subject { scene: Scene::File, sample: Sample::Path(path) }, cx);
-            });
+            let _ = this.update(cx, |view, cx| view.open_path(path, cx));
         })
         .detach();
     }
@@ -541,6 +582,12 @@ impl AppView {
             && let Some(i) = self.stage.items.iter_mut().find(|i| i.id == item.id)
         {
             i.enabled = on;
+        }
+        if let Action::Preset(base, target, on) = &action
+            && let Some(p) =
+                self.presets.iter_mut().flatten().find(|p| p.base == *base && std::ptr::eq(p.preset, *target))
+        {
+            p.on = *on;
         }
         let auto_backup = self.config.auto_backup;
         let page = self.page.clone();
@@ -1018,7 +1065,7 @@ impl AppView {
                 view.switch_subject(Subject { scene: Scene::File, sample: sample.clone() }, cx);
             })));
         }
-        let custom = matches!(self.subject.sample, Sample::Path(_));
+        let custom = self.subject.picked().is_some();
         let pick = if custom {
             self.primary_button("pick-sample", "选择文件…")
         } else {
@@ -1166,6 +1213,9 @@ impl AppView {
             .gap(px(14.0));
         if let Some(form) = &self.form {
             return pane.child(self.render_form(form, window, cx));
+        }
+        if let Some(presets) = &self.presets {
+            return pane.child(self.render_presets(presets, cx));
         }
         let pane = pane.children(self.jump(cx));
         let Some(item) = self.selected_item() else {

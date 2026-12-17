@@ -23,6 +23,7 @@ impl AppView {
         self.stage = Stage::default();
         self.editor = None;
         self.form = None;
+        self.presets = None;
         self.selected = selected;
         self.menu_scroll = ScrollHandle::new();
         self.reload(cx)
@@ -52,11 +53,20 @@ impl AppView {
             path.extend(self.trail.iter().map(|(_, name, _)| name.as_str()));
             row.child(self.row_text(path.join("  ›  ")))
         } else if self.page == Page::Root {
-            row.child(format!(
+            let title = format!(
                 "{}时看到的菜单{}",
                 self.subject.hint(),
                 if self.loading && !self.stage.rows.is_empty() { "（正在更新…）" } else { "" }
-            ))
+            );
+            if self.subject.picked().is_none() {
+                return row.child(title);
+            }
+            let scene = self.subject.scene;
+            row.flex_col().child(title).child(self.button("use-sample", "换回示例").on_click(cx.listener(
+                move |v, _, _, cx| {
+                    v.switch_subject(Subject { scene, sample: Sample::Extension(".txt") }, cx)
+                },
+            )))
         } else {
             row.child(format!(
                 "“{}”里的菜单",
@@ -375,9 +385,19 @@ impl AppView {
                 };
                 fields[0].read(cx).focus_handle(cx).focus(w, cx);
                 v.editor = None;
+                v.presets = None;
                 v.form = Some(Form { picker: None, fields, multi: false, template: false, groups, group: 0 });
                 cx.notify()
             })))
+            .when(self.page == Page::Root && self.subject.scene.has_presets(), |el| {
+                el.child(self.button("presets", "+ 常用菜单").on_click(cx.listener(|v, _, _, cx| {
+                    v.form = None;
+                    v.editor = None;
+                    v.presets = Some(vec![]);
+                    v.load_presets(cx);
+                    cx.notify()
+                })))
+            })
             .when(self.page == Page::WinX, |el| {
                 el.child(self.button("new-group", "+ 新建分组").on_click(
                     cx.listener(|v, _, _, cx| v.request(sub::placeholder(), Action::NewGroup, cx)),
@@ -388,6 +408,81 @@ impl AppView {
                     cx.listener(|v, _, _, cx| v.request(sub::placeholder(), Action::Separator, cx)),
                 ))
             })
+    }
+    /// 常用菜单面板：按注册表位置分组，打开开关就加入菜单
+    pub(super) fn render_presets(&self, list: &[PresetEntry], cx: &mut Context<Self>) -> Div {
+        let muted = self.theme.fg_muted;
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .text_size(px(13.))
+            .child(div().text_size(px(17.)).child("常用菜单"))
+            .child(
+                div()
+                    .pt(px(4.))
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child("打开开关就加入左边的菜单，关闭则移除。"),
+            );
+        let mut group = "";
+        for (i, p) in list.iter().enumerate() {
+            if p.group != group {
+                group = p.group;
+                body = body.child(
+                    div()
+                        .pt(px(14.))
+                        .pb(px(4.))
+                        .text_size(px(12.))
+                        .text_color(muted)
+                        .child(format!("适合：{group}")),
+                );
+            }
+            let (entry, repair) = (p.clone(), p.clone());
+            let hint = if p.stale { "MenuStage 换了位置，这个菜单已失效" } else { p.preset.hint };
+            body = body.child(
+                div()
+                    .py(px(7.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(div().min_w(px(0.)).child(p.name.clone()))
+                                    .when(p.preset.multi(), |el| el.child(self.glyph("\u{E76C}", 10.))),
+                            )
+                            .when(!hint.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(if p.stale { self.theme.danger } else { muted })
+                                        .child(hint),
+                                )
+                            }),
+                    )
+                    .when(p.stale, |el| {
+                        el.child(self.button(format!("preset-fix-{i}"), "修复").on_click(cx.listener(
+                            move |v, _, _, cx| {
+                                let action = Action::Preset(repair.base.clone(), repair.preset, true);
+                                v.request(sub::placeholder(), action, cx)
+                            },
+                        )))
+                    })
+                    .child(self.switch(format!("preset-{i}").into(), p.on).on_click(cx.listener(
+                        move |v, _, _, cx| {
+                            let action = Action::Preset(entry.base.clone(), entry.preset, !entry.on);
+                            v.request(sub::placeholder(), action, cx)
+                        },
+                    ))),
+            )
+        }
+        body
     }
     fn browse(&self, input: Entity<TextInput>, icon: bool, w: &Window, cx: &mut Context<Self>) {
         let owner = win32::window_handle(w);

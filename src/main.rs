@@ -2,6 +2,7 @@
 //!
 //! 命令行参数：
 //! - `--readonly`：只读查看，不申请管理员权限，所有修改都会被拒绝
+//! - `--menu <动作> [参数]`：执行“常用菜单”里的命令，由资源管理器启动
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -23,6 +24,11 @@ fn main() {
         if flag == "--probe" {
             return win32::probe::run(request);
         }
+    }
+    if let [flag, rest @ ..] = args.as_slice()
+        && flag == "--menu"
+    {
+        return win32::action::run(rest);
     }
     let readonly = args.iter().any(|a| a == "--readonly");
 

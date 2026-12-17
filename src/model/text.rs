@@ -31,6 +31,15 @@ pub fn strip_mnemonic(text: &str) -> String {
     out
 }
 
+/// 去掉加速键标记，连同结尾的 `(&A)` 一起去掉：`打开方式(&H)` → `打开方式`
+pub fn plain_label(text: &str) -> String {
+    let label = text
+        .rsplit_once("(&")
+        .filter(|(_, suffix)| suffix.ends_with(')') && suffix.chars().count() == 2)
+        .map_or(text, |(base, _)| base.trim_end());
+    strip_mnemonic(label)
+}
+
 /// 把命令里的文件名补全为实际存在的完整路径
 ///
 /// 查找顺序与原版一致：绝对路径 → System32 → Windows 目录 → 注册表 App Paths，

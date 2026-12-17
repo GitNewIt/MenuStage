@@ -70,6 +70,11 @@ impl Scene {
         }
     }
 
+    /// 是否有适合该场景的常用菜单
+    pub fn has_presets(self) -> bool {
+        !matches!(self, Scene::RecycleBin | Scene::Library | Scene::UwpLnk)
+    }
+
     /// Segoe Fluent Icons / MDL2 图标字符
     pub fn glyph(self) -> &'static str {
         match self {
@@ -89,13 +94,13 @@ impl Scene {
     }
 }
 
-/// “文件”场景以哪个文件为例
+/// 以哪个对象为例
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sample {
     /// 某种格式，由程序生成一个空文件来代表
     Extension(&'static str),
-    /// 用户自己选择的文件
-    Path(String),
+    /// 用户选择或拖入的对象，以及它所属的场景。切到其他场景时不生效，切回来仍保留
+    Path(Scene, String),
 }
 
 /// “文件”场景可快速切换的常见格式
@@ -105,7 +110,6 @@ pub const COMMON_EXTENSIONS: [&str; 6] = [".txt", ".jpg", ".pdf", ".zip", ".docx
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Subject {
     pub scene: Scene,
-    /// 仅对“文件”场景有意义
     pub sample: Sample,
 }
 
@@ -120,14 +124,46 @@ fn file_class(ext: &str) -> Option<String> {
 }
 
 impl Subject {
+    /// 按路径判断属于哪个场景：磁盘、文件夹、快捷方式、exe 或普通文件
+    pub fn of_path(path: String) -> Self {
+        let p = Path::new(&path);
+        let is = |ext: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
+        let scene = match p.is_dir() {
+            true if p.parent().is_none() => Scene::Drive,
+            true => Scene::Folder,
+            false if is("lnk") => Scene::LnkFile,
+            false if is("exe") => Scene::ExeFile,
+            false => Scene::File,
+        };
+        Self { scene, sample: Sample::Path(scene, path) }
+    }
+
+    /// 切到另一个场景。“文件”场景必须有具体的格式，其他场景的对象对它没有意义
+    pub fn with_scene(&self, scene: Scene) -> Self {
+        let sample = match &self.sample {
+            Sample::Path(of, _) if scene == Scene::File && *of != scene => Sample::Extension(".txt"),
+            other => other.clone(),
+        };
+        Self { scene, sample }
+    }
+
+    /// 当前正在查看的用户对象；使用示例对象时为 None
+    pub fn picked(&self) -> Option<&str> {
+        match &self.sample {
+            Sample::Path(of, path) if *of == self.scene => Some(path),
+            _ => None,
+        }
+    }
+
     /// 一句话说明右键点的是什么
     pub fn hint(&self) -> String {
+        if let Some(path) = self.picked() {
+            let name = Path::new(path).file_name().map_or(path.into(), |n| n.to_string_lossy());
+            return format!("右键“{name}”");
+        }
         match (self.scene, &self.sample) {
             (Scene::File, Sample::Extension(ext)) => format!("右键 {ext} 文件"),
-            (Scene::File, Sample::Path(path)) => {
-                let name = Path::new(path).file_name().unwrap_or_default().to_string_lossy();
-                format!("右键 {name}")
-            }
+            (Scene::File, _) => "右键文件".into(),
             (Scene::Folder, _) => "右键文件夹".into(),
             (Scene::Background, _) => "右键文件夹空白处".into(),
             (Scene::Desktop, _) => "右键桌面空白处".into(),
@@ -146,7 +182,7 @@ impl Subject {
     fn extension(&self) -> Option<String> {
         match (self.scene, &self.sample) {
             (Scene::File, Sample::Extension(ext)) => Some(ext.to_string()),
-            (Scene::File, Sample::Path(path)) => {
+            (Scene::File, Sample::Path(_, path)) => {
                 Path::new(path).extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase()))
             }
             (Scene::LnkFile, _) => Some(".lnk".into()),
@@ -218,15 +254,16 @@ impl Subject {
     /// 用来向系统索取真实菜单的对象；需要示例文件时在临时目录里创建
     pub fn target(&self) -> io::Result<Target> {
         let item = |path: &str| Ok(Target::Item(path.to_string()));
+        if let Some(path) = self.picked() {
+            return if Path::new(path).exists() {
+                item(path)
+            } else {
+                Err(io::Error::new(io::ErrorKind::NotFound, "所选的文件或文件夹已不存在"))
+            };
+        }
         match (self.scene, &self.sample) {
             (Scene::File, Sample::Extension(ext)) => sample_file(ext).map(Target::Item),
-            (Scene::File, Sample::Path(path)) => {
-                if Path::new(path).is_file() {
-                    item(path)
-                } else {
-                    Err(io::Error::new(io::ErrorKind::NotFound, "所选文件已不存在"))
-                }
-            }
+            (Scene::File, _) => sample_file(".txt").map(Target::Item),
             (Scene::Folder, _) => sample_folder().map(Target::Item),
             (Scene::Background, _) => sample_folder().map(Target::Background),
             (Scene::Desktop, _) => Ok(Target::Desktop),
@@ -304,6 +341,25 @@ mod tests {
         assert!(at(r"\*") < at("AllFilesystemObjects"));
         // 具体类型（如 txtfile）优先级最高
         assert_ne!(at(r"SystemFileAssociations\.txt"), 0);
+    }
+
+    #[test]
+    fn recognizes_dropped_objects() {
+        let root = win32::expand_env("%SystemRoot%");
+        let scene = |p: &str| Subject::of_path(p.to_string()).scene;
+        assert_eq!(scene(&win32::expand_env(r"%SystemDrive%\")), Scene::Drive);
+        assert_eq!(scene(&root), Scene::Folder);
+        assert_eq!(scene(&format!(r"{root}\explorer.exe")), Scene::ExeFile);
+        assert_eq!(scene(&format!(r"{root}\win.ini")), Scene::File);
+        assert_eq!(scene(r"C:\任意\a.LNK"), Scene::LnkFile);
+
+        let folder = Subject::of_path(root.clone());
+        assert_eq!(folder.picked(), Some(root.as_str()));
+        // 切到别的场景不再使用它，切回来还在；“文件”场景则换成默认格式
+        let background = folder.with_scene(Scene::Background);
+        assert_eq!(background.picked(), None);
+        assert_eq!(background.with_scene(Scene::Folder), folder);
+        assert_eq!(folder.with_scene(Scene::File).sample, Sample::Extension(".txt"));
     }
 
     #[test]

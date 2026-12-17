@@ -9,4 +9,5 @@ pub mod scene;
 pub mod stage;
 pub mod text;
 pub mod uwp;
+pub mod preset;
 pub mod sub;
