@@ -231,14 +231,7 @@ impl Subject {
             }
             (Scene::Folder, _) => sample_folder().map(Target::Item),
             (Scene::Background, _) => sample_folder().map(Target::Background),
-            (Scene::Desktop, _) => {
-                let path = reg::get_string(
-                    r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
-                    "Desktop",
-                )
-                .unwrap_or_else(|| win32::expand_env(r"%USERPROFILE%\Desktop"));
-                Ok(Target::Desktop(path))
-            }
+            (Scene::Desktop, _) => Ok(Target::Desktop),
             (Scene::Drive, _) => item(&win32::expand_env(r"%SystemDrive%\")),
             (Scene::Computer, _) => item("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}"),
             (Scene::RecycleBin, _) => item("::{645FF040-5081-101B-9F08-00AA002F954E}"),

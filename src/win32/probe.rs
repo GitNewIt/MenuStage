@@ -10,7 +10,6 @@
 use super::{icon, to_wide};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Write};
-use std::mem::ManuallyDrop;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -23,11 +22,12 @@ use windows::Win32::System::Ole::{IObjectWithSite, OleInitialize};
 use windows::Win32::System::Registry::{HKEY, HKEY_CLASSES_ROOT, KEY_READ, RegOpenKeyExW};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
-    BHID_DataObject, BHID_SFObject, BHID_SFUIObject, CMF_CANRENAME, CMF_EXPLORE, CMF_NORMAL,
-    DEFCONTEXTMENU, ExplorerBrowser, FOLDERSETTINGS, FVM_DETAILS, FWF_DESKTOP, FWF_NONE, GCS_VERBW,
-    IContextMenu, IExplorerBrowser, IExplorerCommand, IShellExtInit, IShellFolder, IShellItem,
-    IShellItemArray, IShellView, SHCreateDefaultContextMenu, SHCreateItemFromParsingName,
-    SHCreateShellItemArrayFromShellItem, SHGetIDListFromObject, SVGIO_BACKGROUND,
+    BHID_DataObject, BHID_SFUIObject, CMF_CANRENAME, CMF_EXPLORE, CMF_NORMAL,
+    ExplorerBrowser, FOLDERSETTINGS, FVM_DETAILS, FWF_DESKTOP, FWF_NONE, GCS_VERBW,
+    IContextMenu, IExplorerBrowser, IExplorerCommand, IShellExtInit, IShellItem,
+    IShellItemArray, IShellView, SHCreateItemFromParsingName,
+    FOLDERID_Desktop, KF_FLAG_DEFAULT, SHCreateShellItemArrayFromShellItem, SHGetIDListFromObject,
+    SHGetKnownFolderItem, SVGIO_BACKGROUND,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, CreateWindowExW, DestroyMenu, DispatchMessageW, GetMenuItemCount,
@@ -52,7 +52,7 @@ pub enum Target {
     /// 文件夹空白处
     Background(String),
     /// 桌面空白处
-    Desktop(String),
+    Desktop,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,11 +177,7 @@ pub fn run(request: &str) {
             return;
         };
         if let (true, Ok(menu)) = (request.menu, host.context_menu()) {
-            let mut entries = settle(&menu, |e| emit(&Message::Menu(e.to_vec())));
-            if let Ok(desktop) = host.desktop_menu() {
-                entries = merge_desktop(entries, settle(&desktop, |_| {}));
-                emit(&Message::Menu(entries));
-            }
+            settle(&menu, |e| emit(&Message::Menu(e.to_vec())));
         }
         for guid in request.handlers {
             let entries = host.handler_entries(&guid).unwrap_or_default();
@@ -216,14 +212,18 @@ unsafe fn shell_item(path: &str) -> windows::core::Result<IShellItem> {
 impl Host {
     unsafe fn new(target: &Target) -> windows::core::Result<Self> {
         unsafe {
-            let (Target::Item(path) | Target::Background(path) | Target::Desktop(path)) = target;
-            let item = shell_item(path)?;
+            let item = match target {
+                Target::Item(path) | Target::Background(path) => shell_item(path)?,
+                // 桌面是整个外壳的虚拟根，不能用磁盘上的 Desktop 文件夹代替，
+                // 否则会多出“授予访问权限”这类只针对普通文件夹的菜单
+                Target::Desktop => SHGetKnownFolderItem(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None)?,
+            };
             let folder = match target {
                 // 虚拟对象的上级是桌面，同样可以作为视图打开
                 Target::Item(_) => item.GetParent()?,
                 _ => item.clone(),
             };
-            let browser = Self::browse(&folder, matches!(target, Target::Desktop(_))).ok();
+            let browser = Self::browse(&folder, matches!(target, Target::Desktop)).ok();
             let view = browser.as_ref().and_then(|b| b.GetCurrentView::<IShellView>().ok());
             Ok(Self { target: target.clone(), item, view, _browser: browser })
         }
@@ -274,39 +274,17 @@ impl Host {
                 }
                 (_, Some(view)) => {
                     let menu: IContextMenu = view.GetItemObject(SVGIO_BACKGROUND)?;
-                    // 不补上这一步，“仅在资源管理器窗口显示”的菜单会缺失
-                    if let Ok(site) = menu.cast::<IObjectWithSite>() {
+                    // 告诉菜单它在资源管理器窗口里，否则“仅在资源管理器窗口显示”的菜单会缺失。
+                    // 桌面不算资源管理器窗口，不能这样做，否则会多出菜单、顺序也会变
+                    if let (Target::Background(_), Ok(site)) =
+                        (&self.target, menu.cast::<IObjectWithSite>())
+                    {
                         let _ = site.SetSite(view);
                     }
                     Ok(menu)
                 }
                 (_, None) => Err(windows::core::Error::empty()),
             }
-        }
-    }
-
-    /// 桌面专有的菜单（显示设置、个性化等）。文件夹视图只会按普通文件夹处理，
-    /// 所以要指定登记位置，让系统另外生成一份
-    unsafe fn desktop_menu(&self) -> windows::core::Result<IContextMenu> {
-        unsafe {
-            if !matches!(self.target, Target::Desktop(_)) {
-                return Err(windows::core::Error::empty());
-            }
-            let keys = [open_key("DesktopBackground"), open_key(r"Directory\Background")];
-            let folder: IShellFolder = self.item.BindToHandler(None, &BHID_SFObject)?;
-            let pidl = SHGetIDListFromObject(&self.item)?;
-            let mut setup = DEFCONTEXTMENU {
-                pidlFolder: pidl,
-                psf: ManuallyDrop::new(Some(folder)),
-                cKeys: keys.len() as u32,
-                aKeys: keys.as_ptr(),
-                ..Default::default()
-            };
-            // 故意不提供窗口环境：桌面不算资源管理器窗口
-            let menu = SHCreateDefaultContextMenu(&setup);
-            ManuallyDrop::drop(&mut setup.psf);
-            CoTaskMemFree(Some(pidl as *const _));
-            menu
         }
     }
 
@@ -399,7 +377,7 @@ fn pump(duration: Duration) {
 ///
 /// 新式扩展运行在另外的进程里，第一次查询时往往还没准备好，系统会先跳过它们，
 /// 稍后再查才会出现。至少等 1 秒，并且连续两次结果一致才算稳定。
-unsafe fn settle(menu: &IContextMenu, on_change: impl Fn(&[Entry])) -> Vec<Entry> {
+unsafe fn settle(menu: &IContextMenu, on_change: impl Fn(&[Entry])) {
     let start = Instant::now();
     let mut entries = unsafe { query(menu) };
     on_change(&entries);
@@ -415,24 +393,6 @@ unsafe fn settle(menu: &IContextMenu, on_change: impl Fn(&[Entry])) -> Vec<Entry
             break;
         }
     }
-    entries
-}
-
-/// 合并桌面菜单：前半段（查看、刷新、粘贴）取自文件夹视图，后半段取自桌面专有菜单
-fn merge_desktop(view: Vec<Entry>, desktop: Vec<Entry>) -> Vec<Entry> {
-    /// 视图自带命令的内部名称。多次查询后系统可能不再返回名称，所以空名称也接受
-    const VIEW_VERBS: [&str; 6] = ["", "refresh", "paste", "pastelink", "undo", "redo"];
-    let known = |e: &Entry| !e.separator && desktop.iter().any(|d| d.text == e.text);
-    let mut merged: Vec<Entry> = view
-        .into_iter()
-        // 从第一个两边都有的项（如“授予访问权限”“新建”）开始，改由桌面菜单提供
-        .take_while(|e| !known(e))
-        // 这一段里混有只在文件夹窗口中显示的命令菜单，桌面上并不会出现
-        .filter(|e| e.separator || VIEW_VERBS.contains(&e.verb.as_str()))
-        .collect();
-    merged.push(Entry { separator: true, ..Default::default() });
-    merged.extend(desktop);
-    merged
 }
 
 unsafe fn read_entry(menu: &IContextMenu, popup: HMENU, index: u32) -> Option<Entry> {
@@ -492,31 +452,6 @@ unsafe fn read_bitmap(bitmap: HBITMAP) -> Option<Bitmap> {
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn desktop_takes_view_commands_then_its_own() {
-        let line = |text: &str, verb: &str| Entry {
-            text: text.into(),
-            verb: verb.into(),
-            ..Default::default()
-        };
-        let sep = || Entry { separator: true, ..Default::default() };
-        let view = vec![
-            line("查看", ""), line("刷新", ""), sep(), line("粘贴", "paste"),
-            line("VS Code", "VSCode"), sep(), line("新建", ""), sep(), line("属性", "properties"),
-        ];
-        let desktop = vec![line("重启", "r"), sep(), line("新建", ""), sep(), line("个性化", "p")];
-        let texts: Vec<String> = merge_desktop(view, desktop)
-            .into_iter()
-            .filter(|e| !e.separator)
-            .map(|e| e.text)
-            .collect();
-        assert_eq!(texts, ["查看", "刷新", "粘贴", "重启", "新建", "个性化"]);
-    }
-}
 unsafe fn query(menu: &IContextMenu) -> Vec<Entry> {
     unsafe {
         let Ok(popup) = CreatePopupMenu() else {
