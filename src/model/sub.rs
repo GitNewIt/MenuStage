@@ -7,7 +7,7 @@ use super::{
     stage::{Row, Stage},
     text,
 };
-use crate::win32::{self, links};
+use crate::win32::{self, links, security};
 use std::{
     fs,
     io::{self, Error},
@@ -46,6 +46,84 @@ pub enum Action {
     Copy { parent: Page, items: Vec<MenuItem>, disable: bool },
     Separator,
     Move(isize),
+    /// Win+X：设为管理员运行、移到指定分组、新建分组、分组恢复默认
+    Admin(bool),
+    Regroup(String),
+    NewGroup,
+    ResetGroup,
+    Toggle(Toggle, bool),
+}
+/// 子菜单的系统级开关
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Toggle {
+    LockNew,
+    SendDrives,
+    FastSendTo,
+}
+impl Toggle {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::LockNew => "锁定新建菜单",
+            Self::SendDrives => "显示可移动磁盘",
+            Self::FastSendTo => "快速构建子菜单",
+        }
+    }
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::LockNew => "防止系统或其他软件改变顺序。锁定期间，新装的软件也加不进来",
+            Self::SendDrives => "插入 U 盘等可移动磁盘时，在这里列出它的分区",
+            Self::FastSendTo => "关闭后右键菜单弹出更快，但展开“发送到”会变慢",
+        }
+    }
+    /// 发送到的两个开关：值为 1 表示关闭，不存在表示开启。本机和当前用户两处都要写
+    fn values(self) -> [(String, &'static str); 2] {
+        let (key, name) = match self {
+            Self::SendDrives => (r"Policies\Explorer", "NoDrivesInSendToMenu"),
+            _ => ("Explorer", "DelaySendToMenuBuild"),
+        };
+        ["HKEY_LOCAL_MACHINE", "HKEY_CURRENT_USER"]
+            .map(|root| (format!(r"{root}\SOFTWARE\Microsoft\Windows\CurrentVersion\{key}"), name))
+    }
+    fn get(self) -> bool {
+        if self == Self::LockNew {
+            return security::is_locked(ORDER);
+        }
+        self.values().iter().find_map(|(p, n)| reg::get_dword(p, n)) != Some(1)
+    }
+    fn set(self, on: bool) -> io::Result<()> {
+        if self == Self::LockNew {
+            if on {
+                save_order(Page::New.load()?.items)?;
+            }
+            return security::set_lock(ORDER, on);
+        }
+        for (path, name) in self.values() {
+            if on {
+                reg::delete_value(&path, name)?
+            } else {
+                reg::create(&path)?;
+                reg::set_dword(&path, name, 1)?
+            }
+        }
+        Ok(())
+    }
+}
+/// 按列表写入“新建”的顺序。已锁定时临时解锁，无论写入是否成功都重新锁上
+fn save_order(items: Vec<MenuItem>) -> io::Result<()> {
+    let ids: Vec<String> = items.into_iter().map(|it| it.id).collect();
+    let locked = security::is_locked(ORDER);
+    if locked {
+        security::set_lock(ORDER, false)?;
+    }
+    let result = reg::create(ORDER).and_then(|_| {
+        winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+            .open_subkey_with_flags(ORDER.split_once('\\').unwrap().1, winreg::enums::KEY_SET_VALUE)?
+            .set_value("Classes", &ids)
+    });
+    if locked {
+        security::set_lock(ORDER, true)?;
+    }
+    result
 }
 #[derive(Clone, Debug, Default)]
 pub struct Draft {
@@ -81,6 +159,7 @@ impl Page {
     }
     pub fn load(&self) -> io::Result<Stage> {
         let mut items = vec![];
+        let mut run_as = vec![];
         match self {
             Self::Root => unreachable!(),
             Self::Private(base) => {
@@ -137,6 +216,13 @@ impl Page {
             Self::Send | Self::WinX => {
                 let winx = *self == Self::WinX;
                 for dir in if winx { links::groups()? } else { vec![links::root(false)] } {
+                    if winx {
+                        let name = dir.file_name().unwrap().to_string_lossy();
+                        let mut group = entry(&dir.to_string_lossy(), &name);
+                        group.id = group_id(&dir);
+                        group.enabled = !links::hidden(&dir)?;
+                        items.push(group);
+                    }
                     for file in links::files(&dir)? {
                         let n = file.file_name().unwrap().to_string_lossy();
                         if n.eq_ignore_ascii_case("desktop.ini")
@@ -148,12 +234,23 @@ impl Page {
                             if n.to_lowercase().ends_with(".lnk") {
                                 file.file_stem().unwrap().to_string_lossy().into()
                             } else {
-                                links::display_name(&file).unwrap_or_else(|| n.into())
+                                links::display_name(&file).unwrap_or_else(|| n.to_string())
                             }
                         });
                         let mut item = entry(&file.to_string_lossy(), &name);
                         item.enabled = !links::hidden(&file)?;
                         item.icon = Some(Icon::File(item.path.clone()));
+                        // 指向控制面板等系统对象的快捷方式没有目标程序，不能改命令
+                        if n.to_lowercase().ends_with(".lnk")
+                            && let Ok(info) = links::info(&file)
+                            && !info.target.is_empty()
+                        {
+                            let target = info.target.to_lowercase();
+                            if winx && [".exe", ".bat", ".cmd"].iter().any(|e| target.ends_with(e)) {
+                                run_as.push((item.id.clone(), info.admin));
+                            }
+                            item.command = Some(join_command(&info.target, &info.args));
+                        }
                         items.push(item);
                     }
                 }
@@ -165,7 +262,12 @@ impl Page {
         }
         let mut rows = vec![];
         for (i, item) in items.iter().enumerate() {
-            if i > 0 && !self.same_group(&items[i - 1], item) {
+            // Win+X 的分隔线画在组名之前，组名与组内第一项之间没有
+            let split = match self {
+                Self::WinX => is_group(&item.id),
+                _ => i > 0 && !self.same_group(&items[i - 1], item),
+            };
+            if i > 0 && split {
                 rows.push(Row::Separator)
             }
             rows.push(Row::Line {
@@ -175,7 +277,13 @@ impl Page {
                 item: Some(item.id.clone()),
             })
         }
-        Ok(Stage { items, rows, ..Default::default() })
+        let options: &[Toggle] = match self {
+            Self::New => &[Toggle::LockNew],
+            Self::Send => &[Toggle::SendDrives, Toggle::FastSendTo],
+            _ => &[],
+        };
+        let options = options.iter().map(|t| (*t, t.get())).collect();
+        Ok(Stage { items, rows, options, run_as, ..Default::default() })
     }
     fn same_group(&self, a: &MenuItem, b: &MenuItem) -> bool {
         match self {
@@ -206,6 +314,29 @@ fn separator(p: &str) -> MenuItem {
     it.enabled = false;
     it.id = format!("divider:{p}");
     it
+}
+fn group_id(dir: &Path) -> String {
+    format!("group:{}", dir.display())
+}
+/// 该行是 Win+X 的组名，不是菜单项
+pub fn is_group(id: &str) -> bool {
+    id.starts_with("group:")
+}
+fn join_command(target: &str, args: &str) -> String {
+    format!("\"{target}\" {args}").trim_end().to_string()
+}
+/// 把一行命令拆成程序和参数。带空格的路径必须加引号，否则无法判断到哪里为止
+fn split_command(cmd: &str) -> io::Result<(String, String)> {
+    let cmd = cmd.trim();
+    let (program, args) = match cmd.strip_prefix('"') {
+        Some(rest) => rest.split_once('"').ok_or(Error::other("程序路径缺少右引号"))?,
+        None if Path::new(&win32::expand_env(cmd)).is_file() => (cmd, ""),
+        None => cmd.split_once(' ').unwrap_or((cmd, "")),
+    };
+    if !Path::new(&win32::expand_env(program)).exists() {
+        return Err(Error::other("找不到该程序，请填写完整路径，含空格时用双引号括起来"));
+    }
+    Ok((program.into(), args.trim().into()))
 }
 pub fn divider(it: &MenuItem) -> bool {
     it.id.starts_with("divider:") || it.id.ends_with(":|")
@@ -386,15 +517,7 @@ fn add_link(d: &Draft, winx: bool) -> io::Result<String> {
             .into_iter()
             .find(|p| p.file_name().unwrap() == d.group.as_str())
             .ok_or(Error::other("请选择有效的 Win+X 分组"))?;
-        let max = links::files(&group)?
-            .iter()
-            .filter_map(|p| p.file_name()?.to_str()?.split_once(" - ")?.0.parse::<u32>().ok())
-            .max()
-            .unwrap_or(0);
-        if max >= 99 {
-            return Err(Error::other("分组的两位排序编号已用完"));
-        }
-        group.join(format!("{:02} - {}.lnk", max + 1, d.name))
+        links::numbered(&group, &format!("{}.lnk", d.name))?
     } else {
         links::root(false).join(format!("{}.lnk", d.name))
     };
@@ -411,7 +534,12 @@ impl Page {
             return Err(Error::other("请填写名称或扩展名"));
         }
         if *self == Self::New {
-            return add_format(d);
+            let id = add_format(d)?;
+            // 锁定后系统只显示已记录的格式，新格式要补进去才会出现
+            if Toggle::LockNew.get() {
+                save_order(self.load()?.items)?;
+            }
+            return Ok(id);
         }
         if !sep && !d.multi && !Path::new(&d.program).is_file() {
             return Err(Error::other("请选择存在的程序文件"));
@@ -619,6 +747,12 @@ impl Page {
         if let Action::Add(d) = a {
             return self.add(subject, d, false).map(Some);
         }
+        if let Action::Toggle(t, on) = a {
+            return t.set(*on).map(|_| None);
+        }
+        if matches!(a, Action::NewGroup) {
+            return links::new_group().map(|dir| Some(group_id(&dir)));
+        }
         if matches!(a, Action::Separator) {
             return self.add(subject, &Draft::default(), true).map(Some);
         }
@@ -664,14 +798,7 @@ impl Page {
                         return Err(Error::other("该项位置固定"));
                     }
                     all.swap(i, j);
-                    let order: Vec<String> = all.into_iter().map(|e| e.id).collect();
-                    reg::create(ORDER)?;
-                    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
-                        .open_subkey_with_flags(
-                            ORDER.split_once('\\').unwrap().1,
-                            winreg::enums::KEY_SET_VALUE,
-                        )?
-                        .set_value("Classes", &order)?;
+                    save_order(all)?;
                 }
                 Self::WinX => {
                     return Ok(Some(
@@ -709,19 +836,30 @@ impl Page {
                 Action::Enable(on) => links::hide(file, !on)?,
                 Action::Rename(n) => links::rename(file, n.trim())?,
                 Action::Icon(Some(v)) => links::icon(file, v)?,
+                Action::Command(cmd) => {
+                    let (target, args) = split_command(cmd)?;
+                    links::command(file, &target, &args, *self == Self::WinX)?
+                }
+                Action::Admin(on) => links::admin(file, *on)?,
+                Action::Regroup(dir) => {
+                    return Ok(Some(links::regroup(file, Path::new(dir))?.to_string_lossy().into()));
+                }
+                Action::ResetGroup | Action::Delete if is_group(&it.id) => {
+                    if auto {
+                        backup::save_file(file, &it.name)?;
+                    }
+                    if matches!(a, Action::Delete) {
+                        links::remove_dir(file)?
+                    } else {
+                        links::reset_group(file)?
+                    }
+                }
                 Action::Delete => {
                     if !file.is_file() {
                         return Err(Error::other("仅支持移除文件，文件夹请使用隐藏开关"));
                     }
                     if auto {
-                        let dir =
-                            backup::dir().join(chrono::Local::now().format("%Y%m%d-%H%M%S%3f").to_string());
-                        fs::create_dir_all(&dir)?;
-                        fs::copy(file, dir.join(file.file_name().unwrap()))?;
-                        let ini = file.with_file_name("desktop.ini");
-                        if ini.exists() {
-                            fs::copy(ini, dir.join("desktop.ini"))?;
-                        }
+                        backup::save_file(file, &it.name)?;
                     }
                     let name = links::label(file);
                     links::rename(file, "")?;
@@ -813,6 +951,16 @@ mod tests {
         assert_eq!(command(&d, Scene::Background), r#""a b.exe""#);
         d.args = "--file \"%1\"".into();
         assert_eq!(command(&d, Scene::File), r#""a b.exe" --file "%1""#);
+    }
+    #[test]
+    fn shortcut_commands_split_and_join() -> io::Result<()> {
+        let exe = std::env::current_exe()?.display().to_string();
+        assert_eq!(split_command(&join_command(&exe, "-a \"b c\""))?, (exe.clone(), "-a \"b c\"".into()));
+        assert_eq!(split_command(&join_command(&exe, ""))?, (exe, String::new()));
+        assert_eq!(split_command(r"%SystemRoot%\explorer.exe /e")?.1, "/e");
+        assert!(split_command(r#""C:\没有右引号"#).is_err());
+        assert!(split_command("missing-program.exe").is_err());
+        Ok(())
     }
     #[test]
     fn copy_from_immediate_parent() -> io::Result<()> {

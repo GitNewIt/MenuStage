@@ -10,6 +10,7 @@
 use crate::model::menu::{self, Flag, Kind, MenuItem};
 use crate::model::reg;
 use crate::model::scene::Subject;
+use crate::model::sub::Toggle;
 use crate::model::text::strip_mnemonic;
 use crate::win32::icon;
 use crate::win32::probe::{self, Entry, RealMenu};
@@ -43,6 +44,10 @@ pub struct Stage {
     pub hidden: Vec<Hidden>,
     /// 读取真实菜单失败的原因；此时 `rows` 为空，全部菜单项都在 `hidden` 中
     pub error: Option<String>,
+    /// 子菜单页面下方的系统选项及其当前状态
+    pub options: Vec<(Toggle, bool)>,
+    /// Win+X 中可设为管理员运行的项及其当前状态
+    pub run_as: Vec<(String, bool)>,
 }
 
 impl Stage {
@@ -74,14 +79,14 @@ pub fn load(subject: &Subject) -> Stage {
     match real {
         Ok(real) => {
             let (rows, hidden) = arrange(&items, &real);
-            Stage { items, rows, hidden, error: None }
+            Stage { items, rows, hidden, ..Default::default() }
         }
         Err(e) => {
             let hidden = items
                 .iter()
                 .map(|i| Hidden { item: i.id.clone(), reason: if i.enabled { "" } else { "已禁用" } })
                 .collect();
-            Stage { items, rows: Vec::new(), hidden, error: Some(e.to_string()) }
+            Stage { items, hidden, error: Some(e.to_string()), ..Default::default() }
         }
     }
 }

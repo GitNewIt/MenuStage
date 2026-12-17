@@ -102,6 +102,120 @@ impl AppView {
             v.navigate(page, None, cx)
         })))
     }
+    /// Win+X 某个分组里的菜单项
+    pub(super) fn group_items(&self, group: &MenuItem) -> impl Iterator<Item = &MenuItem> {
+        let dir = group.path.clone();
+        self.stage
+            .items
+            .iter()
+            .filter(move |it| !sub::is_group(&it.id) && crate::model::reg::parent(&it.path) == dir)
+    }
+    /// 列表下方的系统选项，与菜单项分开，避免误以为是菜单里的内容
+    pub(super) fn sub_options(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.stage.options.is_empty() {
+            return None;
+        }
+        let mut card = self.card();
+        for &(toggle, on) in &self.stage.options {
+            card = card.child(
+                div()
+                    .px(px(8.))
+                    .py(px(7.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div().flex_1().min_w(px(0.)).child(div().text_size(px(13.)).child(toggle.title())).child(
+                            div().text_size(px(12.)).text_color(self.theme.fg_muted).child(toggle.hint()),
+                        ),
+                    )
+                    .child(self.switch(toggle.title().into(), on).on_click(cx.listener(move |v, _, _, cx| {
+                        v.request(sub::placeholder(), Action::Toggle(toggle, !on), cx)
+                    }))),
+            )
+        }
+        let title = div()
+            .w_full()
+            .max_w(px(400.))
+            .pt(px(18.))
+            .pb(px(8.))
+            .text_size(px(12.5))
+            .child("系统选项");
+        Some(div().w_full().flex().flex_col().items_center().child(title).child(card))
+    }
+    fn group_detail(&self, it: &MenuItem, cx: &mut Context<Self>) -> Div {
+        let (reset, delete) = (it.clone(), it.clone());
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .text_size(px(13.))
+            .child(div().text_size(px(17.)).child(it.name.clone()))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child("显示整组")
+                    .child(self.item_switch("group-toggle".into(), it, cx)),
+            )
+            .child(format!("共 {} 项", self.group_items(it).count()))
+            .child(self.detail("文件夹", it.path.clone()))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .child(self.button("reset-group", "恢复默认").on_click(
+                        cx.listener(move |v, _, _, cx| v.request(reset.clone(), Action::ResetGroup, cx)),
+                    ))
+                    .child(
+                        self.button("delete-group", "删除分组").text_color(self.theme.danger).on_click(
+                            cx.listener(move |v, _, _, cx| v.request(delete.clone(), Action::Delete, cx)),
+                        ),
+                    ),
+            )
+    }
+    /// Win+X 单项特有的设置：所属分组和管理员运行
+    fn winx_options(&self, it: &MenuItem, cx: &mut Context<Self>) -> Div {
+        let current = crate::model::reg::parent(&it.path);
+        let mut groups = div().flex().flex_wrap().gap(px(6.));
+        for group in self.stage.items.iter().filter(|g| sub::is_group(&g.id)) {
+            let active = group.path == current;
+            let (target, dir) = (it.clone(), group.path.clone());
+            let id = format!("move-to-{}", group.name);
+            groups = groups.child(
+                self.filled_or_plain(id, group.name.clone(), active).when(!active, |el| {
+                    el.on_click(cx.listener(move |v, _, _, cx| {
+                        v.request(target.clone(), Action::Regroup(dir.clone()), cx)
+                    }))
+                }),
+            )
+        }
+        let admin = self.stage.run_as.iter().find(|(id, _)| *id == it.id).map(|(_, on)| *on);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .child(
+                        div().pb(px(6.)).text_size(px(12.)).text_color(self.theme.fg_muted).child("分组"),
+                    )
+                    .child(groups),
+            )
+            .children(admin.map(|on| {
+                let target = it.clone();
+                div().flex().items_center().justify_between().child("以管理员身份运行").child(
+                    self.switch("run-as-admin".into(), on).on_click(
+                        cx.listener(move |v, _, _, cx| v.request(target.clone(), Action::Admin(!on), cx)),
+                    ),
+                )
+            }))
+    }
+    /// 一组互斥选项中的按钮，当前项用实心样式
+    fn filled_or_plain(&self, id: String, label: String, active: bool) -> Stateful<Div> {
+        if active { self.filled_button(id, label, false) } else { self.button(id, label) }
+    }
     pub(super) fn sub_list(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let mut card = self.card();
         if self.stage.items.is_empty() {
@@ -109,7 +223,6 @@ impl AppView {
                 if self.loading { "正在读取…".into() } else { "暂无菜单项".into() }
             })));
         }
-        let mut group = String::new();
         for (i, row) in self.stage.rows.iter().enumerate() {
             let Row::Line { item: Some(id), .. } = row else {
                 card = card.child(div().h(px(1.)).my(px(4.)).bg(self.theme.line));
@@ -117,20 +230,18 @@ impl AppView {
             };
             let Some(it) = self.stage.item(id) else { continue };
             let special = sub::divider(it) || it.path.is_empty();
-            if self.page == Page::WinX {
-                let parent = crate::model::reg::key_name(crate::model::reg::parent(&it.path));
-                if group != parent {
-                    group = parent.into();
-                    card = card.child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(self.theme.fg_muted)
-                            .px(px(10.))
-                            .child(group.clone()),
-                    )
-                }
-            }
             let id = id.clone();
+            if sub::is_group(&id) {
+                let name = if it.enabled { it.name.clone() } else { format!("{}（整组已隐藏）", it.name) };
+                card = card.child(
+                    self.row(format!("sub-{i}"), self.selected.as_ref() == Some(&id))
+                        .text_size(px(12.))
+                        .text_color(self.theme.fg_muted)
+                        .child(self.row_text(name))
+                        .on_click(cx.listener(move |v, _, _, cx| v.select(id.clone(), cx))),
+                );
+                continue;
+            }
             let line = self
                 .row(format!("sub-{i}"), self.selected.as_ref() == Some(&id))
                 .when(!special, |el| el.child(self.menu_icon(it, 18., window)))
@@ -145,6 +256,9 @@ impl AppView {
         card
     }
     pub(super) fn sub_detail(&self, it: &MenuItem, window: &Window, cx: &mut Context<Self>) -> Div {
+        if sub::is_group(&it.id) {
+            return self.group_detail(it, cx);
+        }
         let special = sub::divider(it) || it.path.is_empty();
         let mut body = div()
             .flex()
@@ -168,9 +282,10 @@ impl AppView {
                 .child(self.detail(if it.id.starts_with('.') { "扩展名" } else { "类型" }, it.id.clone()))
                 .child("此项位置固定");
         } else if self.page == Page::New {
+            let locked = self.stage.options.contains(&(Toggle::LockNew, true));
             body = body
                 .child(self.detail("扩展名", it.id.clone()))
-                .child("顺序由资源管理器缓存，系统刷新后可能重置。")
+                .when(!locked, |el| el.child("顺序可能被系统重置，可以在列表下方锁定。"))
         }
         if matches!(self.page, Page::Shared(_)) {
             body = body.child("修改命令会影响所有引用它的菜单。删除只会移除当前引用。")
@@ -184,6 +299,9 @@ impl AppView {
                 ))
             }
             body = body.child(row)
+        }
+        if self.page == Page::WinX {
+            body = body.child(self.winx_options(it, cx))
         }
         if !it.path.is_empty() {
             body = body
@@ -201,7 +319,7 @@ impl AppView {
                 self.button("rename", "改名称")
                     .on_click(cx.listener(|v, _, w, cx| v.start_edit(Field::Name, w, cx))),
             );
-            if self.page == Page::Open {
+            if self.page == Page::Open || self.page.files() && it.command.is_some() {
                 row = row.child(
                     self.button("change-command", "改命令")
                         .on_click(cx.listener(|v, _, w, cx| v.start_edit(Field::Command, w, cx))),
@@ -260,6 +378,11 @@ impl AppView {
                 v.form = Some(Form { picker: None, fields, multi: false, template: false, groups, group: 0 });
                 cx.notify()
             })))
+            .when(self.page == Page::WinX, |el| {
+                el.child(self.button("new-group", "+ 新建分组").on_click(
+                    cx.listener(|v, _, _, cx| v.request(sub::placeholder(), Action::NewGroup, cx)),
+                ))
+            })
             .when(self.page.tree(), |el| {
                 el.child(self.button("separator", "+ 分隔线").on_click(
                     cx.listener(|v, _, _, cx| v.request(sub::placeholder(), Action::Separator, cx)),

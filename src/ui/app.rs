@@ -13,7 +13,10 @@ use crate::model::config::{Config, ThemeMode};
 use crate::model::menu::{Flag, Icon, MenuItem, Position};
 use crate::model::scene::{COMMON_EXTENSIONS, Group, Sample, Scene, Subject};
 use crate::model::stage::{self, Row, Stage};
-use crate::model::{backup, guid, uwp};
+use crate::model::{
+    backup::{self, Record},
+    guid, uwp,
+};
 use crate::ui::text_input::{TextInput, TextInputEvent};
 use crate::ui::theme::Theme;
 use crate::win32::{self, icon::IconCache};
@@ -41,7 +44,7 @@ struct Editor {
     _subscription: Subscription,
 }
 
-use crate::model::sub::{self, Action, Draft, Page};
+use crate::model::sub::{self, Action, Draft, Page, Toggle};
 mod submenu;
 use submenu::Form;
 
@@ -56,6 +59,8 @@ struct Confirm {
 
 enum Pending {
     Item(Box<MenuItem>, Action),
+    /// 还原（true）或删除（false）一条备份
+    Backup(Record, bool),
     RestartExplorer,
 }
 
@@ -94,6 +99,8 @@ pub struct AppView {
     notice: Option<Notice>,
     notice_seq: usize,
     explorer_dirty: bool,
+    /// 设置页列出的备份，进入设置页和还原、删除后重新读取
+    backups: Vec<Record>,
     icons: IconCache,
     menu_scroll: ScrollHandle,
 }
@@ -123,6 +130,7 @@ impl AppView {
             notice: None,
             notice_seq: 0,
             explorer_dirty: false,
+            backups: vec![],
             icons: IconCache::new(),
             menu_scroll: ScrollHandle::new(),
         };
@@ -223,7 +231,8 @@ impl AppView {
                 .rows
                 .iter()
                 .find_map(|r| match r {
-                    Row::Line { item, .. } => item.clone(),
+                    // Win+X 的组名也可以选中，但默认选第一个真正的菜单项
+                    Row::Line { item, .. } => item.clone().filter(|id| !sub::is_group(id)),
                     Row::Separator => None,
                 })
                 .or_else(|| self.stage.hidden.first().map(|h| h.item.clone()));
@@ -304,8 +313,82 @@ impl AppView {
             Group::Common => self.switch_scene(self.last_scene[0], cx),
             Group::FileType => self.switch_scene(self.last_scene[1], cx),
             Group::Sub => self.open_sub(self.last_sub.clone(), cx),
-            Group::Settings => {}
+            Group::Settings => self.reload_backups(cx),
         }
+        cx.notify();
+    }
+
+    fn reload_backups(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let list = cx.background_executor().spawn(async { backup::list() }).await;
+            let _ = this.update(cx, |view, cx| {
+                view.backups = list;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// 还原或删除备份前先确认
+    fn request_backup(&mut self, record: Record, restore: bool, cx: &mut Context<Self>) {
+        if self.readonly {
+            self.notify_user("当前是只读模式，不能修改", true, cx);
+            return;
+        }
+        let (title, body, button) = if restore {
+            let body = if record.file.is_dir() {
+                "会把文件和显示名放回原来的位置。"
+            } else {
+                "会写回注册表。如果原来的菜单还在，它的设置会变回备份时的样子。"
+            };
+            (format!("还原“{}”？", record.name), body, "还原")
+        } else {
+            (format!("删除“{}”的备份？", record.name), "删除后不能再用它还原菜单。", "删除")
+        };
+        self.confirm = Some(Confirm {
+            title: title.into(),
+            body: body.into(),
+            button: button.into(),
+            danger: !restore,
+            then: Pending::Backup(record, restore),
+        });
+        cx.notify();
+    }
+
+    fn execute_backup(&mut self, record: Record, restore: bool, cx: &mut Context<Self>) {
+        if self.busy || self.readonly {
+            return;
+        }
+        self.busy = true;
+        // 文件类和“新建”的菜单由资源管理器缓存，还原后要重启它才会显示
+        let restart = restore && (record.file.is_dir() || record.kind == "新建");
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { if restore { backup::restore(&record) } else { backup::remove(&record) } })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.busy = false;
+                match result {
+                    Ok(()) => {
+                        view.explorer_dirty |= restart;
+                        view.notify_user(
+                            match (restore, restart) {
+                                (true, true) => "已还原，重启资源管理器后生效",
+                                (true, false) => "已还原",
+                                _ => "已删除备份",
+                            },
+                            false,
+                            cx,
+                        );
+                    }
+                    Err(e) => view.notify_user(e.to_string(), true, cx),
+                }
+                view.visited.clear();
+                view.reload_backups(cx);
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -377,21 +460,33 @@ impl AppView {
                 danger: true,
                 then: Pending::Item(Box::new(item.clone()), action.clone()),
             })
+        } else if matches!(action, Action::ResetGroup) || sub::is_group(&item.id) && matches!(action, Action::Delete)
+        {
+            let reset = matches!(action, Action::ResetGroup);
+            let count = self.group_items(&item).count();
+            let body = match (reset, self.config.auto_backup) {
+                (true, true) => format!("组里现有的 {count} 项会换成系统默认的菜单。改动前会自动备份整组。"),
+                (true, false) => format!("组里现有的 {count} 项会换成系统默认的菜单。自动备份已关闭，无法还原。"),
+                (false, true) => format!("会连同组里的 {count} 项一起删除。删除前会自动备份整组。"),
+                (false, false) => format!("会连同组里的 {count} 项一起删除。自动备份已关闭，无法还原。"),
+            };
+            Some(Confirm {
+                title: if reset { format!("将“{}”恢复默认？", item.name) } else { format!("删除“{}”？", item.name) }
+                    .into(),
+                body: body.into(),
+                button: if reset { "恢复默认" } else { "删除" }.into(),
+                danger: true,
+                then: Pending::Item(Box::new(item.clone()), action.clone()),
+            })
         } else if matches!(action, Action::Delete) {
             Some(Confirm {
                 title: format!("删除“{}”？", item.name).into(),
-                body: if self.page.files() {
-                    if self.config.auto_backup {
-                        "会将文件和显示名配置复制到备份目录。恢复时请将文件放回原目录。".into()
-                    } else {
-                        "自动备份已关闭，将直接删除文件。".into()
-                    }
-                } else if matches!(self.page, Page::Shared(_)) {
+                body: if matches!(self.page, Page::Shared(_)) {
                     "仅移除当前引用，其他菜单的共享命令会保留。".into()
                 } else if self.page == Page::Open {
                     "将移除当前打开命令，保留程序的其他注册信息。只想隐藏请关闭开关。".into()
                 } else if self.config.auto_backup {
-                    "删除前会自动备份，之后可以在备份文件夹双击 .reg 文件还原。".into()
+                    "删除前会自动备份，之后可以在“程序设置”的备份列表里还原。".into()
                 } else {
                     "自动备份已关闭，删除后无法还原。只是不想看到它的话，可以改为关闭开关。".into()
                 },
@@ -453,11 +548,14 @@ impl AppView {
         let generation = self.generation;
         let message = match action {
             Action::Delete => Some("已删除".to_owned()),
-            Action::Add(_) | Action::Separator => Some("已添加".to_owned()),
+            Action::Add(_) | Action::Separator | Action::NewGroup => Some("已添加".to_owned()),
+            Action::ResetGroup => Some("已恢复默认".to_owned()),
             _ => None,
         };
-        let restart = matches!(page, Page::WinX | Page::New | Page::Send | Page::Open)
-            || item.needs_explorer_restart() && matches!(action, Action::Enable(_));
+        // 锁定只影响之后的写入，不改变当前菜单
+        let cached = matches!(page, Page::WinX | Page::New | Page::Send | Page::Open)
+            && !matches!(action, Action::Toggle(Toggle::LockNew, _));
+        let restart = cached || item.needs_explorer_restart() && matches!(action, Action::Enable(_));
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -503,6 +601,7 @@ impl AppView {
     fn accept_confirm(&mut self, cx: &mut Context<Self>) {
         match self.confirm.take().map(|c| c.then) {
             Some(Pending::Item(item, action)) => self.execute(*item, action, cx),
+            Some(Pending::Backup(record, restore)) => self.execute_backup(record, restore, cx),
             Some(Pending::RestartExplorer) => {
                 cx.spawn(async move |this, cx| {
                     let result = cx.background_executor().spawn(async { win32::restart_explorer() }).await;
@@ -863,7 +962,7 @@ impl AppView {
             }
             content = content.child(card);
         }
-        content = content.child(self.add_buttons(cx));
+        content = content.child(self.add_buttons(cx)).children(self.sub_options(cx));
         if !hidden.is_empty() {
             let mut card = self.card();
             for (item, reason) in hidden {
@@ -1344,7 +1443,7 @@ impl AppView {
             .child(row("明暗模式", "主题色始终跟随 Windows 个性化设置", modes.into_any_element()))
             .child(row(
                 "删除前自动备份",
-                "导出为 .reg 文件，双击即可还原",
+                "删除的菜单会出现在下方的备份列表，可以随时还原",
                 self.switch("set-backup".into(), c.auto_backup)
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.update_config(|c| c.auto_backup = !c.auto_backup, cx)
@@ -1371,7 +1470,7 @@ impl AppView {
             ))
             .child(row(
                 "备份文件夹",
-                "按日期存放导出的菜单",
+                "按日期存放备份，其中的 .reg 文件也可以双击还原",
                 self.button("open-backup", "打开")
                     .on_click(cx.listener(|view, _, _, cx| {
                         if let Err(e) = win32::open_folder(&backup::dir()) {
@@ -1395,7 +1494,76 @@ impl AppView {
             .flex_1()
             .min_h(px(0.0))
             .overflow_y_scroll()
-            .child(div().w_full().p(px(20.0)).flex().flex_col().items_center().child(list))
+            .child(div().w_full().p(px(20.0)).flex().flex_col().items_center().child(list).child(self.render_backups(cx)))
+    }
+
+    fn render_backups(&self, cx: &mut Context<Self>) -> Div {
+        /// 界面只列最近的，更早的在备份文件夹里
+        const SHOWN: usize = 100;
+        let t = self.theme;
+        let mut card = div().rounded(px(8.0)).bg(t.card).border_1().border_color(t.line);
+        if self.backups.is_empty() {
+            card = card.child(div().p(px(16.0)).text_size(px(13.0)).text_color(t.fg_muted).child("还没有备份"));
+        }
+        for (i, record) in self.backups.iter().take(SHOWN).enumerate() {
+            let (for_restore, for_delete) = (record.clone(), record.clone());
+            card = card.child(
+                div()
+                    .px(px(16.0))
+                    .py(px(10.0))
+                    .when(i > 0, |el| el.border_t_1().border_color(t.line))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .w(px(84.0))
+                            .text_size(px(12.5))
+                            .text_color(t.fg_muted)
+                            .child(record.time.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(div().text_size(px(14.0)).child(format!("{}　{}", record.name, record.kind)))
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(t.fg_muted)
+                                    .child(record.origin.replace('\\', "\\\u{200B}")),
+                            ),
+                    )
+                    .child(
+                        self.button(format!("restore-{i}"), "还原").flex_shrink_0().on_click(
+                            cx.listener(move |v, _, _, cx| v.request_backup(for_restore.clone(), true, cx)),
+                        ),
+                    )
+                    .child(
+                        self.button(format!("remove-{i}"), "删除")
+                            .flex_shrink_0()
+                            .text_color(t.danger)
+                            .on_click(cx.listener(move |v, _, _, cx| {
+                                v.request_backup(for_delete.clone(), false, cx)
+                            })),
+                    ),
+            );
+        }
+        div()
+            .w_full()
+            .max_w(px(820.0))
+            .child(div().pt(px(22.0)).pb(px(8.0)).text_size(px(14.0)).child("备份"))
+            .child(card)
+            .when(self.backups.len() > SHOWN, |el| {
+                el.child(
+                    div()
+                        .pt(px(8.0))
+                        .text_size(px(12.5))
+                        .text_color(t.fg_muted)
+                        .child(format!("只显示最近 {SHOWN} 条，更早的请在备份文件夹里查看")),
+                )
+            })
     }
 
     // ==================== 浮层 ====================

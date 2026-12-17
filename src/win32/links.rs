@@ -15,8 +15,8 @@ use windows::{
             WindowsProgramming::*,
         },
         UI::Shell::{
-            HashData, IShellLinkW, PropertiesSystem::IPropertyStore, SHFILEINFOW, SHGFI_DISPLAYNAME,
-            SHGetFileInfoW, ShellLink, StrCmpLogicalW,
+            HashData, IShellLinkDataList, IShellLinkW, PropertiesSystem::IPropertyStore, SHFILEINFOW,
+            SHGFI_DISPLAYNAME, SHGetFileInfoW, SLDF_RUNAS_USER, SLGP_RAWPATH, ShellLink, StrCmpLogicalW,
         },
     },
     core::{GUID, Interface, PCWSTR, w},
@@ -49,12 +49,103 @@ pub fn groups() -> io::Result<Vec<PathBuf>> {
         })
         .collect())
 }
+/// 只读(1)、隐藏(2)、系统(4)。分组目录须带只读属性，系统才会读取其中的 desktop.ini
+const READONLY: u32 = 1;
+const HIDDEN_SYSTEM: u32 = 2 | 4;
+const NORMAL: u32 = 0x80;
+
+/// 创建一个空分组
+pub fn init_group(dir: &Path) -> io::Result<()> {
+    fs::create_dir(dir)?;
+    let ini = dir.join("desktop.ini");
+    fs::write(&ini, [255, 254])?;
+    set_attributes(&ini, HIDDEN_SYSTEM)?;
+    set_attributes(dir, READONLY)
+}
+/// 使用第一个空闲编号新建分组
+pub fn new_group() -> io::Result<PathBuf> {
+    let root = root(true);
+    let dir = (1..100)
+        .map(|i| root.join(format!("Group{i}")))
+        .find(|p| !p.exists())
+        .ok_or(io::Error::other("分组数量过多"))?;
+    init_group(&dir)?;
+    Ok(dir)
+}
+/// 复制整个目录，保留隐藏等属性
+pub fn copy_dir(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let dest = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &dest)?
+        } else {
+            fs::copy(entry.path(), dest)?;
+        }
+    }
+    let attr = from.symlink_metadata()?.file_attributes() & (READONLY | HIDDEN_SYSTEM);
+    set_attributes(to, if attr == 0 { NORMAL } else { attr })
+}
+/// 删除整个目录，先去掉会妨碍删除的只读属性
+pub fn remove_dir(dir: &Path) -> io::Result<()> {
+    set_attributes(dir, NORMAL)?;
+    fs::remove_dir_all(dir)
+}
+/// 用系统为新用户准备的同名分组替换当前分组
+pub fn reset_group(dir: &Path) -> io::Result<()> {
+    let source = expand_env(r"%SystemDrive%\Users\Default\AppData\Local\Microsoft\Windows\WinX");
+    let source = Path::new(&source).join(dir.file_name().unwrap());
+    if !source.is_dir() {
+        return Err(io::Error::other("这是自己新建的分组，系统没有对应的默认内容"));
+    }
+    replace_group(dir, &source)
+}
+/// 旧分组先改名留底，复制失败时换回来
+fn replace_group(dir: &Path, source: &Path) -> io::Result<()> {
+    let old = dir.with_file_name(format!("MenuStageTemp{}", std::process::id()));
+    fs::rename(dir, &old)?;
+    if let Err(e) = copy_dir(source, dir) {
+        let _ = fs::remove_dir_all(dir);
+        fs::rename(&old, dir)?;
+        return Err(e);
+    }
+    remove_dir(&old)
+}
+/// 在分组里排到最前的新文件路径。组内按文件名倒序显示，因此取最大编号加一
+pub fn numbered(group: &Path, name: &str) -> io::Result<PathBuf> {
+    let max = files(group)?
+        .iter()
+        .filter_map(|p| p.file_name()?.to_str()?.split_once(" - ")?.0.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+    if max >= 99 {
+        return Err(io::Error::other("分组的两位排序编号已用完"));
+    }
+    Ok(group.join(format!("{:02} - {name}", max + 1)))
+}
+/// 移到另一个分组，显示名随文件一起迁移
+pub fn regroup(p: &Path, group: &Path) -> io::Result<PathBuf> {
+    let file = p.file_name().unwrap().to_string_lossy();
+    let dest = numbered(group, file.split_once(" - ").map_or(&*file, |(_, name)| name))?;
+    let name = label(p);
+    move_file(p, &dest)?;
+    if let Err(e) = rename(&dest, &name).and_then(|_| rename(p, "")) {
+        let _ = rename(&dest, "");
+        let _ = move_file(&dest, p);
+        let _ = rename(p, &name);
+        return Err(e);
+    }
+    Ok(dest)
+}
 pub fn hidden(p: &Path) -> io::Result<bool> {
     Ok(p.symlink_metadata()?.file_attributes() & 2 != 0)
 }
 pub fn hide(p: &Path, on: bool) -> io::Result<()> {
     let attr = p.symlink_metadata()?.file_attributes();
-    let attr = if on { attr | 2 } else { attr & !2 };
+    set_attributes(p, if on { attr | 2 } else { attr & !2 })
+}
+fn set_attributes(p: &Path, attr: u32) -> io::Result<()> {
     unsafe {
         SetFileAttributesW(PCWSTR(to_wide(&p.to_string_lossy()).as_ptr()), FILE_FLAGS_AND_ATTRIBUTES(attr))?
     };
@@ -168,12 +259,76 @@ fn set_icon(l: &IShellLinkW, icon: &str) -> windows::core::Result<()> {
     let (file, i) = crate::model::text::parse_icon(icon);
     unsafe { l.SetIconLocation(PCWSTR(to_wide(&file).as_ptr()), i) }
 }
+/// 写校验属性时要求以读写方式载入，只读载入会被拒绝访问
+fn load(p: &Path, mode: STGM) -> windows::core::Result<(Apartment, IShellLinkW)> {
+    let (guard, l) = link()?;
+    unsafe { l.cast::<IPersistFile>()?.Load(PCWSTR(to_wide(&p.to_string_lossy()).as_ptr()), mode)? }
+    Ok((guard, l))
+}
+/// 修改现有快捷方式。系统会拒绝覆盖隐藏文件，所以已禁用的项要临时取消隐藏再保存
+fn edit(p: &Path, change: impl FnOnce(&IShellLinkW) -> windows::core::Result<()>) -> io::Result<()> {
+    let (_guard, l) = load(p, STGM_READWRITE)?;
+    change(&l)?;
+    let disabled = hidden(p)?;
+    if disabled {
+        hide(p, false)?;
+    }
+    let result = save(p, &l);
+    if disabled {
+        hide(p, true)?;
+    }
+    Ok(result?)
+}
 pub fn icon(p: &Path, value: &str) -> io::Result<()> {
-    let (_guard, l) = link()?;
-    unsafe { l.cast::<IPersistFile>()?.Load(PCWSTR(to_wide(&p.to_string_lossy()).as_ptr()), STGM_READ)? }
-    set_icon(&l, value)?;
-    save(p, &l)?;
-    Ok(())
+    edit(p, |l| set_icon(l, value))
+}
+pub struct Info {
+    /// 目标程序。指向控制面板等系统对象时为空
+    pub target: String,
+    pub args: String,
+    pub admin: bool,
+}
+pub fn info(p: &Path) -> io::Result<Info> {
+    let (_guard, l) = load(p, STGM_READ)?;
+    let mut buf = vec![0u16; 32768];
+    unsafe {
+        l.GetPath(&mut buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)?;
+        let target = super::from_wide(&buf);
+        buf.fill(0);
+        l.GetArguments(&mut buf)?;
+        let flags = l.cast::<IShellLinkDataList>()?.GetFlags()?;
+        Ok(Info { target, args: super::from_wide(&buf), admin: flags & SLDF_RUNAS_USER.0 as u32 != 0 })
+    }
+}
+pub fn command(p: &Path, target: &str, args: &str, winx: bool) -> io::Result<()> {
+    edit(p, |l| unsafe {
+        l.SetPath(PCWSTR(to_wide(target).as_ptr()))?;
+        l.SetArguments(PCWSTR(to_wide(args).as_ptr()))?;
+        // 校验值由目标和参数算出，命令变了必须重写，否则 Win+X 不再显示它
+        if winx { sign(l, target, args) } else { Ok(()) }
+    })
+}
+pub fn admin(p: &Path, on: bool) -> io::Result<()> {
+    edit(p, |l| unsafe {
+        let list = l.cast::<IShellLinkDataList>()?;
+        let flag = SLDF_RUNAS_USER.0 as u32;
+        let flags = list.GetFlags()?;
+        list.SetFlags(if on { flags | flag } else { flags & !flag })
+    })
+}
+/// 写入 Win+X 校验值，系统只显示校验值正确的快捷方式
+fn sign(l: &IShellLinkW, target: &str, args: &str) -> windows::core::Result<()> {
+    unsafe {
+        let store = l.cast::<IPropertyStore>()?;
+        let key = PROPERTYKEY { fmtid: GUID::from_u128(0xfb8d2d7b_90d1_4e34_bf60_6eac09922bbf), pid: 2 };
+        let mut val = PROPVARIANT::default();
+        // VT_UI4 对应 ulVal，无堆内存需要释放。
+        let inner = &mut *val.Anonymous.Anonymous;
+        inner.vt = VT_UI4;
+        inner.Anonymous.ulVal = hash(&expand_env(target), args)?;
+        store.SetValue(&key, &val)?;
+        store.Commit()
+    }
 }
 pub fn create(p: &Path, target: &str, args: &str, icon: &str, winx: bool) -> io::Result<()> {
     let (_guard, l) = link()?;
@@ -184,15 +339,7 @@ pub fn create(p: &Path, target: &str, args: &str, icon: &str, winx: bool) -> io:
             set_icon(&l, icon)?
         }
         if winx {
-            let store = l.cast::<IPropertyStore>()?;
-            let key = PROPERTYKEY { fmtid: GUID::from_u128(0xfb8d2d7b_90d1_4e34_bf60_6eac09922bbf), pid: 2 };
-            let mut val = PROPVARIANT::default();
-            // VT_UI4 对应 ulVal，无堆内存需要释放。
-            let inner = &mut *val.Anonymous.Anonymous;
-            inner.vt = VT_UI4;
-            inner.Anonymous.ulVal = hash(target, args)?;
-            store.SetValue(&key, &val)?;
-            store.Commit()?;
+            sign(&l, target, args)?
         }
     }
     let tmp = p.with_extension(format!("{}.tmp.lnk", std::process::id()));
@@ -264,6 +411,28 @@ mod tests {
         assert_eq!(names, ["项目1", "项目2", "项目10"]);
     }
     #[test]
+    #[ignore = "只读核对本机 Win+X 自带快捷方式的校验值，依赖用户环境"]
+    fn hash_matches_system_links() -> io::Result<()> {
+        let mut checked = 0;
+        for p in groups()?.iter().flat_map(|g| files(g).unwrap_or_default()) {
+            if p.extension().is_none_or(|e| !e.eq_ignore_ascii_case("lnk")) {
+                continue;
+            }
+            let i = info(&p)?;
+            let (_guard, l) = load(&p, STGM_READ)?;
+            let key = PROPERTYKEY { fmtid: GUID::from_u128(0xfb8d2d7b_90d1_4e34_bf60_6eac09922bbf), pid: 2 };
+            unsafe {
+                let v = l.cast::<IPropertyStore>()?.GetValue(&key)?;
+                let inner = &*v.Anonymous.Anonymous;
+                let same = inner.vt == VT_UI4 && inner.Anonymous.ulVal == hash(&expand_env(&i.target), &i.args)?;
+                println!("{} 有校验值={} 一致={same} 目标={}", p.file_name().unwrap().display(), inner.vt == VT_UI4, i.target);
+                checked += same as usize;
+            }
+        }
+        assert!(checked > 0);
+        Ok(())
+    }
+    #[test]
     fn shortcut_round_trip() -> io::Result<()> {
         let dir = std::env::temp_dir().join(format!("MenuStageLinks-{}", std::process::id()));
         fs::create_dir(&dir)?;
@@ -279,7 +448,15 @@ mod tests {
         assert!(hidden(&dest)?);
         assert_eq!(label(&dest), "中文显示名");
         assert_eq!(label(&dir.join("01 - b.lnk")), "另一个");
+        // dest 处于隐藏状态，同时验证已禁用的项也能修改
         icon(&dest, &format!("{target},0"))?;
+        command(&dest, &target, "new args", true)?;
+        admin(&dest, true)?;
+        assert!(hidden(&dest)?);
+        let i = info(&dest)?;
+        assert!(i.target.eq_ignore_ascii_case(&target) && i.args == "new args" && i.admin);
+        admin(&dest, false)?;
+        assert!(!info(&dest)?.admin);
         // 从磁盘重新加载，确保图标修改没有清除 Win+X 校验属性。
         unsafe {
             let (_guard, l) = link()?;
@@ -287,8 +464,26 @@ mod tests {
             let key = PROPERTYKEY { fmtid: GUID::from_u128(0xfb8d2d7b_90d1_4e34_bf60_6eac09922bbf), pid: 2 };
             let v = l.cast::<IPropertyStore>()?.GetValue(&key)?;
             assert_eq!(v.Anonymous.Anonymous.vt, VT_UI4);
-            assert_eq!(v.Anonymous.Anonymous.Anonymous.ulVal, hash(&target, "test")?);
+            assert_eq!(v.Anonymous.Anonymous.Anonymous.ulVal, hash(&target, "new args")?);
         }
+        // 换分组：编号接在目标组之后，显示名一起迁移，原组不留残余
+        let group = dir.join("Group9");
+        init_group(&group)?;
+        let moved = regroup(&dest, &group)?;
+        assert_eq!(moved, group.join("01 - a.lnk"));
+        assert_eq!(label(&moved), "中文显示名");
+        assert_eq!(label(&dest), "");
+        assert!(hidden(&moved)? && !dest.exists());
+        // 恢复默认：整组替换，来源缺失时保持原样
+        let source = dir.join("source");
+        init_group(&source)?;
+        fs::write(source.join("1 - x.lnk"), "x")?;
+        replace_group(&group, &source)?;
+        assert!(group.join("1 - x.lnk").exists() && !moved.exists());
+        assert!(replace_group(&group, &dir.join("missing")).is_err());
+        assert!(group.join("1 - x.lnk").exists());
+        remove_dir(&group)?;
+        remove_dir(&source)?;
         fs::remove_dir_all(dir)
     }
 }
