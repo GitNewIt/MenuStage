@@ -25,6 +25,12 @@ pub struct Config {
     pub protect_open: bool,
     /// 列表中不显示已禁用的菜单
     pub hide_disabled: bool,
+    /// 启动时检查新版本（每天最多一次）
+    pub auto_update: bool,
+    /// 上次自动检查的日期，如 2026-12-18
+    pub update_checked: String,
+    /// 用户选择忽略的版本，自动检查时不再提示
+    pub skip_version: String,
 }
 
 impl Default for Config {
@@ -34,6 +40,9 @@ impl Default for Config {
             auto_backup: true,
             protect_open: true,
             hide_disabled: false,
+            auto_update: true,
+            update_checked: String::new(),
+            skip_version: String::new(),
         }
     }
 }

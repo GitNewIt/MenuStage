@@ -3,6 +3,7 @@
 //! 命令行参数：
 //! - `--readonly`：只读查看，不申请管理员权限，所有修改都会被拒绝
 //! - `--menu <动作> [参数]`：执行“常用菜单”里的命令，由资源管理器启动
+//! - `--updated <进程号>`：更新后由旧程序启动，等旧进程退出再清理旧文件
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -31,6 +32,9 @@ fn main() {
         return win32::action::run(rest);
     }
     let readonly = args.iter().any(|a| a == "--readonly");
+    // 更新后的首次启动要等旧进程退出，否则单实例检查会把自己挡掉；平时也顺手清理遗留的旧文件
+    let old_pid = args.iter().position(|a| a == "--updated").and_then(|i| args.get(i + 1)?.parse().ok());
+    win32::update::finish(old_pid);
 
     // 菜单大多登记在系统级注册表，修改需要管理员权限
     if !readonly && !win32::security::is_elevated() {

@@ -3,6 +3,7 @@
 pub mod icon;
 pub mod probe;
 pub mod security;
+pub mod update;
 
 use std::ffi::c_void;
 use std::io;

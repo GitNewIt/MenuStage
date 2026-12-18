@@ -49,7 +49,9 @@ struct Editor {
 use crate::model::sub::{self, Action, Draft, Page, Toggle};
 mod options;
 mod submenu;
+mod updates;
 use options::RuleEdit;
+use updates::UpdateState;
 use submenu::Form;
 
 /// 等待用户确认的操作
@@ -66,6 +68,8 @@ enum Pending {
     /// 还原（true）或删除（false）一条备份
     Backup(Record, bool),
     RestartExplorer,
+    /// 下载并安装新版本
+    Update,
 }
 
 /// 底部提示
@@ -116,6 +120,9 @@ pub struct AppView {
     rule_values: Vec<(String, detail::Value)>,
     /// 正在编辑的数字或文字选项
     rule_edit: Option<RuleEdit>,
+    update: UpdateState,
+    /// 是否在底部提示新版本（忽略此版后不再提示）
+    update_bar: bool,
 }
 
 impl AppView {
@@ -150,8 +157,11 @@ impl AppView {
             menu_scroll: ScrollHandle::new(),
             rule_values: vec![],
             rule_edit: None,
+            update: UpdateState::Idle,
+            update_bar: false,
         };
         view.reload(cx);
+        view.auto_check_update(cx);
         win32::action::accept_drops(win32::window_handle(window));
         cx.observe_window_activation(window, |view, window, cx| {
             // 切回窗口时同步一次系统颜色（用户可能刚在系统设置里改过）
@@ -690,6 +700,7 @@ impl AppView {
         match self.confirm.take().map(|c| c.then) {
             Some(Pending::Item(item, action)) => self.execute(*item, action, cx),
             Some(Pending::Backup(record, restore)) => self.execute_backup(record, restore, cx),
+            Some(Pending::Update) => self.run_update(cx),
             Some(Pending::RestartExplorer) => {
                 cx.spawn(async move |this, cx| {
                     let result = cx.background_executor().spawn(async { win32::restart_explorer() }).await;
@@ -1628,16 +1639,7 @@ impl AppView {
                     }))
                     .into_any_element(),
             ))
-            .child(
-                row(
-                    concat!("MenuStage ", env!("CARGO_PKG_VERSION")),
-                    "开源协议 GPL-3.0。菜单规则与名称字典来自 BluePointLilac 的 ContextMenuManager",
-                    self.button("open-repo", "项目主页")
-                        .on_click(|_, _, cx| cx.open_url(env!("CARGO_PKG_REPOSITORY")))
-                        .into_any_element(),
-                )
-                .border_b_0(),
-            );
+            .children(self.render_update_rows(cx));
         div()
             .id("settings")
             .flex_1()
@@ -1858,6 +1860,7 @@ impl Render for AppView {
             .child(self.render_titlebar(window, cx))
             .child(self.render_groups(cx))
             .child(content)
+            .children(self.render_update_bar(cx))
             .when_some(self.notice.as_ref(), |el, n| el.child(self.render_notice(n, cx)))
             .when_some(self.confirm.as_ref(), |el, c| el.child(self.render_confirm(c, cx)))
     }
