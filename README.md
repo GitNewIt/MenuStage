@@ -1,3 +1,5 @@
+简体中文 | [English](README.en.md)
+
 # MenuStage
 
 Windows 右键菜单管理器。先选右键点的是什么，界面中间就会显示真实的右键菜单，内容、顺序、分隔线与实际右键一致，直接在菜单上开关即可。
@@ -105,7 +107,7 @@ cargo test
 cargo build --release
 ```
 
-生成的程序在 `target\release\MenuStage.exe`。测试写入范围为 `HKCU\Software\MenuStageTest`、临时目录和测试备份文件。另可运行 `cargo test inspect_pages -- --ignored --nocapture`，只读检查本机四个子菜单。
+生成的程序在 `target\release\MenuStage.exe`。测试写入范围为 `HKCU\Software\MenuStageTest`、临时目录和测试备份文件。另可运行 `cargo test inspect_pages -- --ignored --nocapture`，只读检查本机的子菜单页。
 
 ## 致谢与许可
 
