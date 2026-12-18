@@ -53,8 +53,8 @@ pub fn newer(current: &str, latest: &str) -> bool {
 
 /// 解析 releases/latest 的返回内容
 fn parse_release(json: &str) -> io::Result<Release> {
-    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| Error::other(format!("更新信息格式不对：{e}")))?;
-    let tag = v["tag_name"].as_str().ok_or(Error::other("更新信息里没有版本号"))?;
+    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| Error::other(t!("更新信息格式不对：{}", e)))?;
+    let tag = v["tag_name"].as_str().ok_or(Error::other(t!("更新信息里没有版本号")))?;
     let asset = v["assets"].as_array().into_iter().flatten().find(|a| {
         a["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(ASSET))
     });
@@ -74,7 +74,7 @@ fn parse_release(json: &str) -> io::Result<Release> {
 /// 查询最新发布（较慢，应在后台线程调用）
 pub fn latest() -> io::Result<Release> {
     let repo = env!("CARGO_PKG_REPOSITORY").trim_end_matches('/');
-    let path = repo.strip_prefix("https://github.com/").ok_or(Error::other("仓库地址不是 GitHub"))?;
+    let path = repo.strip_prefix("https://github.com/").ok_or(Error::other(t!("仓库地址不是 GitHub")))?;
     let body = get(&format!("https://api.github.com/repos/{path}/releases/latest"))?;
     parse_release(&String::from_utf8_lossy(&body))
 }
@@ -88,12 +88,12 @@ pub fn download(asset: &Asset) -> io::Result<Vec<u8>> {
 
 fn verify(bytes: &[u8], asset: &Asset) -> io::Result<()> {
     if bytes.len() as u64 != asset.size || asset.size < MIN_SIZE || !bytes.starts_with(b"MZ") {
-        return Err(Error::other("下载的文件不完整，请稍后重试"));
+        return Err(Error::other(t!("下载的文件不完整，请稍后重试")));
     }
     if let Some(want) = &asset.sha256
         && sha256(bytes)? != *want
     {
-        return Err(Error::other("下载的文件校验不通过，已放弃更新"));
+        return Err(Error::other(t!("下载的文件校验不通过，已放弃更新")));
     }
     Ok(())
 }
@@ -102,7 +102,7 @@ fn sha256(data: &[u8]) -> io::Result<String> {
     let mut out = [0u8; 32];
     let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut out) };
     if status.is_err() {
-        return Err(Error::other(format!("计算校验值失败：{status:?}")));
+        return Err(Error::other(t!("计算校验值失败：{}", format!("{status:?}"))));
     }
     Ok(out.iter().map(|b| format!("{b:02x}")).collect())
 }
@@ -175,7 +175,7 @@ impl Drop for Handle {
 
 /// 以 GET 读取一个 https 地址的全部内容，自动跟随跳转
 fn get(url: &str) -> io::Result<Vec<u8>> {
-    let rest = url.strip_prefix("https://").ok_or(Error::other("只支持 https 地址"))?;
+    let rest = url.strip_prefix("https://").ok_or(Error::other(t!("只支持 https 地址")))?;
     let (host, path) = rest.split_once('/').map(|(h, p)| (h, format!("/{p}"))).unwrap_or((rest, "/".into()));
     let host = crate::win32::to_wide(host);
     let path = crate::win32::to_wide(&path);
@@ -214,9 +214,9 @@ fn get(url: &str) -> io::Result<Vec<u8>> {
         )?;
         match status {
             200 => {}
-            404 => return Err(Error::other("还没有发布任何版本")),
-            403 | 429 => return Err(Error::other("GitHub 暂时限制了查询次数，请稍后再试")),
-            s => return Err(Error::other(format!("服务器返回了错误（{s}）"))),
+            404 => return Err(Error::other(t!("还没有发布任何版本"))),
+            403 | 429 => return Err(Error::other(t!("GitHub 暂时限制了查询次数，请稍后再试"))),
+            s => return Err(Error::other(t!("服务器返回了错误（{}）", s))),
         }
         let mut body = vec![];
         loop {

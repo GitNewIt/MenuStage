@@ -84,11 +84,11 @@ impl Flag {
 
     pub fn title(self) -> &'static str {
         match self {
-            Flag::Extended => "按住 Shift 才显示",
-            Flag::OnlyInExplorer => "仅在资源管理器窗口显示",
-            Flag::NoWorkingDirectory => "不使用所处目录信息",
-            Flag::NeverDefault => "从不作为双击默认命令",
-            Flag::ShowDisabled => "禁用时灰显而不隐藏",
+            Flag::Extended => t!("按住 Shift 才显示"),
+            Flag::OnlyInExplorer => t!("仅在资源管理器窗口显示"),
+            Flag::NoWorkingDirectory => t!("不使用所处目录信息"),
+            Flag::NeverDefault => t!("从不作为双击默认命令"),
+            Flag::ShowDisabled => t!("禁用时灰显而不隐藏"),
         }
     }
 }
@@ -149,11 +149,11 @@ impl MenuItem {
 
     pub fn kind_title(&self) -> &'static str {
         match self.kind {
-            Kind::Shell if self.multi => "命令菜单（多级）",
-            Kind::Shell => "命令菜单",
-            Kind::ShellEx { .. } => "程序扩展菜单",
-            Kind::Packaged { .. } => "Win11 新式菜单",
-            Kind::Policy { .. } => "系统内置菜单",
+            Kind::Shell if self.multi => t!("命令菜单（多级）"),
+            Kind::Shell => t!("命令菜单"),
+            Kind::ShellEx { .. } => t!("程序扩展菜单"),
+            Kind::Packaged { .. } => t!("Win11 新式菜单"),
+            Kind::Policy { .. } => t!("系统内置菜单"),
         }
     }
 }
@@ -363,18 +363,18 @@ fn load_policy(scene: Scene) -> Option<MenuItem> {
     type Names = &'static [&'static str];
     let (name, values, lines, icon): (&str, Names, Names, i32) = match scene {
         Scene::Background => (
-            "自定义文件夹(F)...",
+            t!("自定义文件夹(F)..."),
             &["NoCustomizeThisFolder", "NoCustomizeWebView"],
             &["自定义文件夹"],
             -3,
         ),
         Scene::Computer => (
-            "映射与断开网络驱动器",
+            t!("映射与断开网络驱动器"),
             &["NoNetConnectDisconnect"],
             &["映射网络驱动器", "断开网络驱动器"],
             -33,
         ),
-        Scene::RecycleBin => ("回收站属性", &["NoPropertiesRecycleBin"], &["属性"], -55),
+        Scene::RecycleBin => (t!("回收站属性"), &["NoPropertiesRecycleBin"], &["属性"], -55),
         _ => return None,
     };
     let hidden = policy_paths()
@@ -485,21 +485,21 @@ fn invalid(message: &str) -> io::Error {
 pub fn set_name(item: &MenuItem, name: &str) -> io::Result<()> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(invalid("菜单名称不能为空"));
+        return Err(invalid(t!("菜单名称不能为空")));
     }
     // 系统会直接隐藏名称达到 80 个字符的菜单项
     if text::resolve(name).unwrap_or_default().encode_utf16().count() >= 80 {
-        return Err(invalid("菜单名称太长，需要少于 80 个字符"));
+        return Err(invalid(t!("菜单名称太长，需要少于 80 个字符")));
     }
     reg::set_string(&item.path, "MUIVerb", name)
 }
 
 pub fn set_command(item: &MenuItem, command: &str) -> io::Result<()> {
     if command.trim().is_empty() {
-        return Err(invalid("菜单命令不能为空"));
+        return Err(invalid(t!("菜单命令不能为空")));
     }
     if !reg::exists(&item.path) {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "菜单项已不存在"));
+        return Err(io::Error::new(io::ErrorKind::NotFound, t!("菜单项已不存在")));
     }
     let path = format!(r"{}\command", item.path);
     reg::create(&path)?;
@@ -538,7 +538,7 @@ pub fn set_flag(item: &MenuItem, flag: Flag, on: bool) -> io::Result<()> {
 /// 永久删除；`auto_backup` 时先导出，导出失败则不删除
 pub fn delete(item: &MenuItem, auto_backup: bool) -> io::Result<()> {
     if !item.can_delete() {
-        return Err(invalid("该菜单不支持删除，可以改为禁用"));
+        return Err(invalid(t!("该菜单不支持删除，可以改为禁用")));
     }
     if auto_backup {
         backup::export_auto(&item.path, &item.name)?;

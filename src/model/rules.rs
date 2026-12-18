@@ -35,38 +35,40 @@ pub fn drag_source(item: &MenuItem) -> Option<&'static str> {
     DRAG_SOURCES
         .iter()
         .find(|(key, _)| lower.starts_with(&shell_ex(key).to_lowercase()))
-        .map(|(_, title)| *title)
+        .map(|(_, title)| crate::i18n::tr(title))
 }
 
 /// 模拟右键拖拽菜单：系统项 → 按登记位置分组的扩展 → 取消
 pub fn load_drag() -> Stage {
     let system = |text: &str| Row::Line { text: text.into(), submenu: false, icon: None, item: None };
     let mut items = vec![];
-    let mut rows = vec![system("复制到当前位置"), system("移动到当前位置"), system("在当前位置创建快捷方式")];
+    let mut rows = vec![system(t!("复制到当前位置")), system(t!("移动到当前位置")), system(t!("在当前位置创建快捷方式"))];
     for (key, title) in DRAG_SOURCES {
+        let title = crate::i18n::tr(title);
         let group = menu::load_handlers(&shell_ex(key), DRAG);
         // 空分组也显示标题，让用户知道这个位置查过了
-        rows.push(Row::Header(if group.is_empty() { format!("{title}（无）") } else { title.into() }));
+        rows.push(Row::Header(if group.is_empty() { t!("{}（无）", title) } else { title.into() }));
         for it in group {
             rows.push(Row::Line { text: it.name.clone(), submenu: false, icon: None, item: Some(it.id.clone()) });
             items.push(it);
         }
     }
     rows.push(Row::Separator);
-    rows.push(system("取消"));
+    rows.push(system(t!("取消")));
     Stage { items, rows, ..Default::default() }
 }
 
 /// 按 GUID 添加一个右键拖拽扩展，返回新项的标识
 pub fn add_drag(value: &str, source: &str) -> io::Result<String> {
-    let id = guid::parse(value).ok_or(Error::other("GUID 格式不对，应形如 {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}"))?;
+    let id = guid::parse(value).ok_or(Error::other(t!("GUID 格式不对，应形如 {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}")))?;
     let (key, _) = DRAG_SOURCES
         .iter()
-        .find(|(k, t)| k.eq_ignore_ascii_case(source) || *t == source)
-        .ok_or(Error::other("请选择登记位置"))?;
+        // 表单里传来的是当前语言的显示名
+        .find(|(k, t)| k.eq_ignore_ascii_case(source) || crate::i18n::tr(t) == source)
+        .ok_or(Error::other(t!("请选择登记位置")))?;
     let base = shell_ex(key);
     if menu::load_handlers(&base, DRAG).iter().any(|it| it.guid() == Some(id.as_str())) {
-        return Err(Error::other("该位置已经有这个扩展了"));
+        return Err(Error::other(t!("该位置已经有这个扩展了")));
     }
     let braced = guid::braced(&id);
     reg::insert(&format!(r"{base}\{DRAG}\{braced}"), |k| k.set_value("", &braced))?;
@@ -113,9 +115,9 @@ fn blocked_entry(value: &str, packaged: &[uwp::PackagedMenu]) -> MenuItem {
                     Icon::Resource(f, i)
                 })
                 .or_else(|| file.clone().map(Icon::File));
-            (Kind::ShellEx { guid: g.clone() }, guid::name(g).unwrap_or_else(|| "未知扩展".into()), file, icon)
+            (Kind::ShellEx { guid: g.clone() }, guid::name(g).unwrap_or_else(|| t!("未知扩展").into()), file, icon)
         }
-        (None, _) => (Kind::Shell, "GUID 格式错误".into(), None, None),
+        (None, _) => (Kind::Shell, t!("GUID 格式错误").into(), None, None),
     };
     MenuItem {
         // 用原始值作标识，解锁时按它删除，格式不对的值也能清掉
@@ -143,7 +145,7 @@ fn blocked_at(value: &str) -> Option<String> {
 pub fn blocked_places(value: &str) -> Vec<&'static str> {
     menu::BLOCKED
         .iter()
-        .zip(["本机", "当前用户"])
+        .zip([t!("本机"), t!("当前用户")])
         .filter(|(p, _)| reg::has_value(p, value))
         .map(|(_, t)| t)
         .collect()
@@ -151,12 +153,12 @@ pub fn blocked_places(value: &str) -> Vec<&'static str> {
 
 /// 加入 GUID 锁，返回列表中的标识
 pub fn block(value: &str) -> io::Result<String> {
-    let id = guid::parse(value).ok_or(Error::other("GUID 格式不对，应形如 {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}"))?;
+    let id = guid::parse(value).ok_or(Error::other(t!("GUID 格式不对，应形如 {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}")))?;
     if id == LNK_OPEN_GUID {
-        return Err(Error::other("这是快捷方式的“打开”功能，锁定后所有快捷方式都会打不开"));
+        return Err(Error::other(t!("这是快捷方式的“打开”功能，锁定后所有快捷方式都会打不开")));
     }
     if menu::is_blocked(&id) {
-        return Err(Error::other("这个 GUID 已经锁定了"));
+        return Err(Error::other(t!("这个 GUID 已经锁定了")));
     }
     let name = guid::braced(&id);
     for path in menu::BLOCKED {

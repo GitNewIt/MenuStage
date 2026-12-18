@@ -92,7 +92,7 @@ fn verify_server(file: &File, exe: &Path) -> io::Result<()> {
         )?;
         let path = String::from_utf16_lossy(&buf[..len as usize]);
         if !path.eq_ignore_ascii_case(&exe.to_string_lossy()) {
-            return Err(io::Error::other("菜单读取进程路径不匹配"));
+            return Err(io::Error::other(t!("菜单读取进程路径不匹配")));
         }
     }
     Ok(())
@@ -125,12 +125,12 @@ pub(super) fn start(request: &Request, deadline: Instant) -> io::Result<File> {
             Ok(f) => break f,
             Err(e) if e.kind() == io::ErrorKind::NotFound && Instant::now() < end => {
                 if let Ok(Err(err)) = rx.try_recv() {
-                    return Err(io::Error::other(format!("无法通过资源管理器启动菜单读取进程：{err}")));
+                    return Err(io::Error::other(t!("无法通过资源管理器启动菜单读取进程：{}", err)));
                 }
                 std::thread::sleep(Duration::from_millis(15));
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Err(io::Error::other("等待资源管理器启动普通权限菜单读取进程超时"));
+                return Err(io::Error::other(t!("等待资源管理器启动普通权限菜单读取进程超时")));
             }
             Err(e) => return Err(e),
         }
@@ -142,7 +142,7 @@ pub(super) fn start(request: &Request, deadline: Instant) -> io::Result<File> {
 
 pub(super) fn serve(id: &str) -> io::Result<()> {
     if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) || crate::win32::security::elevation()? {
-        return Err(io::Error::other("无效的菜单读取环境"));
+        return Err(io::Error::other(t!("无效的菜单读取环境")));
     }
     // 主程序意外退出时避免留下等待连接或卡在第三方扩展中的进程。
     std::thread::spawn(|| {

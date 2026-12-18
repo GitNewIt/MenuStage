@@ -76,16 +76,16 @@ pub enum Toggle {
 impl Toggle {
     pub fn title(self) -> &'static str {
         match self {
-            Self::LockNew => "锁定新建菜单",
-            Self::SendDrives => "显示可移动磁盘",
-            Self::FastSendTo => "快速构建子菜单",
+            Self::LockNew => t!("锁定新建菜单"),
+            Self::SendDrives => t!("显示可移动磁盘"),
+            Self::FastSendTo => t!("快速构建子菜单"),
         }
     }
     pub fn hint(self) -> &'static str {
         match self {
-            Self::LockNew => "防止系统或其他软件改变顺序。锁定期间，新装的软件也加不进来",
-            Self::SendDrives => "插入 U 盘等可移动磁盘时，在这里列出它的分区",
-            Self::FastSendTo => "关闭后右键菜单弹出更快，但展开“发送到”会变慢",
+            Self::LockNew => t!("防止系统或其他软件改变顺序。锁定期间，新装的软件也加不进来"),
+            Self::SendDrives => t!("插入 U 盘等可移动磁盘时，在这里列出它的分区"),
+            Self::FastSendTo => t!("关闭后右键菜单弹出更快，但展开“发送到”会变慢"),
         }
     }
     /// 发送到的两个开关：值为 1 表示关闭，不存在表示开启。本机和当前用户两处都要写
@@ -196,7 +196,7 @@ impl Page {
                     let mut item = if n == "|" {
                         separator(&p)
                     } else if !valid_key(n) || !reg::exists(&p) {
-                        entry("", &format!("失效引用 · {n}"))
+                        entry("", &t!("失效引用 · {}", n))
                     } else {
                         menu::read_shell(&p)
                     };
@@ -328,7 +328,7 @@ fn entry(p: &str, name: &str) -> MenuItem {
     }
 }
 fn separator(p: &str) -> MenuItem {
-    let mut it = entry(p, "──────── 分隔线 ────────");
+    let mut it = entry(p, t!("──────── 分隔线 ────────"));
     it.enabled = false;
     it.id = format!("divider:{p}");
     it
@@ -347,12 +347,12 @@ fn join_command(target: &str, args: &str) -> String {
 fn split_command(cmd: &str) -> io::Result<(String, String)> {
     let cmd = cmd.trim();
     let (program, args) = match cmd.strip_prefix('"') {
-        Some(rest) => rest.split_once('"').ok_or(Error::other("程序路径缺少右引号"))?,
+        Some(rest) => rest.split_once('"').ok_or(Error::other(t!("程序路径缺少右引号")))?,
         None if Path::new(&win32::expand_env(cmd)).is_file() => (cmd, ""),
         None => cmd.split_once(' ').unwrap_or((cmd, "")),
     };
     if !Path::new(&win32::expand_env(program)).exists() {
-        return Err(Error::other("找不到该程序，请填写完整路径，含空格时用双引号括起来"));
+        return Err(Error::other(t!("找不到该程序，请填写完整路径，含空格时用双引号括起来")));
     }
     Ok((program.into(), args.trim().into()))
 }
@@ -491,14 +491,14 @@ fn command(d: &Draft, scene: Scene) -> String {
 fn add_format(d: &Draft) -> io::Result<String> {
     let ext = format!(".{}", d.name.trim_start_matches('.').to_lowercase());
     if ext.len() < 2 || !valid_key(&ext) || ext.contains(['*', '?', ':', ' ']) {
-        return Err(Error::other("请输入有效扩展名"));
+        return Err(Error::other(t!("请输入有效扩展名")));
     }
     let c = class(&ext)
         .filter(|c| type_name(c).is_some())
-        .ok_or(Error::other("请先为扩展名关联程序并设置类型名"))?;
+        .ok_or(Error::other(t!("请先为扩展名关联程序并设置类型名")))?;
     let base = new_base(&ext, &c);
     if reg::exists(&format!(r"{base}\-ShellNew")) {
-        return Err(Error::other("该格式已禁用，请直接打开开关"));
+        return Err(Error::other(t!("该格式已禁用，请直接打开开关")));
     }
     write_format(&base, &ext, &d.program)?;
     Ok(ext)
@@ -510,10 +510,10 @@ fn write_format(base: &str, ext: &str, template: &str) -> io::Result<()> {
     } else {
         let p = Path::new(template);
         if !p.is_file() || !p.extension().is_some_and(|s| s.eq_ignore_ascii_case(&ext[1..])) {
-            return Err(Error::other("请选择相同扩展名的本地模板"));
+            return Err(Error::other(t!("请选择相同扩展名的本地模板")));
         }
         if p.metadata()?.len() > 1024 * 1024 {
-            return Err(Error::other("本程序支持的模板大小上限为 1 MiB"));
+            return Err(Error::other(t!("本程序支持的模板大小上限为 1 MiB")));
         }
         Some(fs::read(p)?)
     };
@@ -524,13 +524,13 @@ fn write_format(base: &str, ext: &str, template: &str) -> io::Result<()> {
 }
 fn add_link(d: &Draft, winx: bool) -> io::Result<String> {
     if d.name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) || d.name.ends_with(['.', ' ']) {
-        return Err(Error::other("名称含文件名不允许的字符"));
+        return Err(Error::other(t!("名称含文件名不允许的字符")));
     }
     let file = if winx {
         let group = links::groups()?
             .into_iter()
             .find(|p| p.file_name().unwrap() == d.group.as_str())
-            .ok_or(Error::other("请选择有效的 Win+X 分组"))?;
+            .ok_or(Error::other(t!("请选择有效的 Win+X 分组")))?;
         links::numbered(&group, &format!("{}.lnk", d.name))?
     } else {
         links::root(false).join(format!("{}.lnk", d.name))
@@ -551,7 +551,7 @@ impl Page {
             _ => {}
         }
         if !sep && d.name.trim().is_empty() {
-            return Err(Error::other("请填写名称或扩展名"));
+            return Err(Error::other(t!("请填写名称或扩展名")));
         }
         if *self == Self::New {
             let id = add_format(d)?;
@@ -562,7 +562,7 @@ impl Page {
             return Ok(id);
         }
         if !sep && !d.multi && !Path::new(&d.program).is_file() {
-            return Err(Error::other("请选择存在的程序文件"));
+            return Err(Error::other(t!("请选择存在的程序文件")));
         }
         if self.files() {
             return add_link(d, *self == Self::WinX);
@@ -585,7 +585,7 @@ impl Page {
         let key = if open {
             let n = Path::new(&d.program).file_name().unwrap().to_string_lossy();
             if !n.to_lowercase().ends_with(".exe") {
-                return Err(Error::other("打开方式需要选择 exe 程序"));
+                return Err(Error::other(t!("打开方式需要选择 exe 程序")));
             }
             n.into_owned()
         } else {
@@ -596,7 +596,7 @@ impl Page {
         if open && reg::exists(&path) {
             let target = format!(r"{path}\shell\open\command");
             if open_entry(&key).is_some() {
-                return Err(Error::other("此程序已有打开命令，请直接编辑"));
+                return Err(Error::other(t!("此程序已有打开命令，请直接编辑")));
             }
             reg::insert(&target, |k| k.set_value("", &command(d, Scene::File)))?;
             if let Err(e) = reg::set_string(&path, "FriendlyAppName", &d.name) {
@@ -606,7 +606,7 @@ impl Page {
             return Ok(path);
         }
         if !open && d.name.encode_utf16().count() >= 80 {
-            return Err(Error::other("菜单名称需要少于 80 个字符"));
+            return Err(Error::other(t!("菜单名称需要少于 80 个字符")));
         }
         reg::insert(&path, |k| {
             if sep {
@@ -646,7 +646,7 @@ impl Page {
         let mut items = match self {
             Self::Root => menu::load(subject),
             Self::Private(_) | Self::Shared(_) => self.load()?.items,
-            _ => return Err(Error::other("当前菜单没有可复制的母菜单")),
+            _ => return Err(Error::other(t!("当前菜单没有可复制的母菜单"))),
         };
         let mut seen = std::collections::HashSet::new();
         items.retain(|it| {
@@ -666,12 +666,12 @@ impl Page {
         let (base, names) = match self {
             Self::Private(p) => (p.as_str(), vec![]),
             Self::Shared(p) => (STORE, references(p)),
-            _ => return Err(Error::other("只能复制到多级菜单")),
+            _ => return Err(Error::other(t!("只能复制到多级菜单"))),
         };
         if base.eq_ignore_ascii_case(&it.path)
             || base.to_lowercase().starts_with(&format!("{}\\", it.path.to_lowercase()))
         {
-            return Err(Error::other("不能复制到自身目录内"));
+            return Err(Error::other(t!("不能复制到自身目录内")));
         }
         let key = next_key(base)?;
         let path = format!(r"{base}\{key}");
@@ -701,7 +701,7 @@ impl Page {
         disable: bool,
     ) -> io::Result<(Option<String>, Option<String>)> {
         if self == parent || !self.tree() {
-            return Err(Error::other("请选择有效的上一级菜单"));
+            return Err(Error::other(t!("请选择有效的上一级菜单")));
         }
         // 子菜单在选择期间被删除或改名时，不要在旧路径上重新创建它。
         let owner = match self {
@@ -710,10 +710,10 @@ impl Page {
             _ => unreachable!(),
         };
         if !reg::exists(owner) || matches!(self, Self::Shared(_)) && Self::child(owner) != *self {
-            return Err(Error::other("目标菜单已变化，请返回上一级重新进入"));
+            return Err(Error::other(t!("目标菜单已变化，请返回上一级重新进入")));
         }
         if items.is_empty() {
-            return Err(Error::other("请先选择菜单"));
+            return Err(Error::other(t!("请先选择菜单")));
         }
         // 排序会交换注册表项名，提交时重新核对，避免对过期路径中的其他程序执行禁用。
         let current = parent.candidates(subject)?;
@@ -729,7 +729,7 @@ impl Page {
                         && c.name == item.name
                         && c.enabled == item.enabled
                 })
-                .ok_or(Error::other("母菜单已变化，请重新选择"))
+                .ok_or(Error::other(t!("母菜单已变化，请重新选择")))
                 .and_then(|it| self.copy_one(it));
             match result {
                 Ok(id) => {
@@ -739,18 +739,18 @@ impl Page {
                         && item.enabled
                         && let Err(e) = menu::set_enabled(item, false)
                     {
-                        issues.push(format!("{} 已复制，但禁用失败：{e}", item.name));
+                        issues.push(t!("{} 已复制，但禁用失败：{}", item.name, e));
                     }
                 }
-                Err(e) => issues.push(format!("{}：{e}", item.name)),
+                Err(e) => issues.push(t!("{}：{}", item.name, e)),
             }
         }
         if count == 0 {
-            return Err(Error::other(issues.join("；")));
+            return Err(Error::other(issues.join(t!("；"))));
         }
-        let mut msg = format!("已复制 {count}/{} 项", items.len());
+        let mut msg = t!("已复制 {}/{} 项", count, items.len());
         if !issues.is_empty() {
-            msg.push_str(&format!("。{}", issues.join("；")))
+            msg.push_str(&t!("。{}", issues.join(t!("；"))))
         }
         Ok((selected, Some(msg)))
     }
@@ -775,7 +775,7 @@ impl Page {
             return rules::block(g).map(Some);
         }
         if let Action::Detail(id, v) = a {
-            let opt = detail::find(id).ok_or(Error::other("选项已不存在"))?;
+            let opt = detail::find(id).ok_or(Error::other(t!("选项已不存在")))?;
             return detail::write(opt, v).map(|_| None);
         }
         if let Action::Unblock(g) = a {
@@ -793,7 +793,7 @@ impl Page {
         if let Action::Rename(n) = a
             && n.trim().is_empty()
         {
-            return Err(Error::other("名称不能为空"));
+            return Err(Error::other(t!("名称不能为空")));
         }
         if let Self::Shared(parent) = self
             && matches!(a, Action::Delete | Action::Move(_))
@@ -803,14 +803,14 @@ impl Page {
                 .iter()
                 .enumerate()
                 .position(|(i, n)| format!("{i}:{n}") == it.id)
-                .ok_or(Error::other("引用已改变，请刷新"))?;
+                .ok_or(Error::other(t!("引用已改变，请刷新")))?;
             let next = if let Action::Move(delta) = a {
                 let j = neighbor(i, *delta, names.len())?;
                 names.swap(i, j);
                 Some(format!("{j}:{}", names[j]))
             } else {
                 if auto {
-                    backup::export_auto(parent, "多级菜单引用")?;
+                    backup::export_auto(parent, t!("多级菜单引用"))?;
                 }
                 names.remove(i);
                 None
@@ -820,16 +820,16 @@ impl Page {
         }
         if let Action::Move(delta) = a {
             let mut all = self.load()?.items;
-            let i = all.iter().position(|e| e.id == it.id).ok_or(Error::other("列表已改变"))?;
+            let i = all.iter().position(|e| e.id == it.id).ok_or(Error::other(t!("列表已改变")))?;
             let j = neighbor(i, *delta, all.len())?;
             let other = &all[j];
             if !self.same_group(it, other) {
-                return Err(Error::other("不能跨分隔线移动"));
+                return Err(Error::other(t!("不能跨分隔线移动")));
             }
             match self {
                 Self::New => {
                     if fixed(it) || fixed(other) {
-                        return Err(Error::other("该项位置固定"));
+                        return Err(Error::other(t!("该项位置固定")));
                     }
                     all.swap(i, j);
                     save_order(all)?;
@@ -860,7 +860,7 @@ impl Page {
                         other.path.clone()
                     }));
                 }
-                _ => return Err(Error::other("不支持排序")),
+                _ => return Err(Error::other(t!("不支持排序"))),
             }
             return Ok(None);
         }
@@ -890,7 +890,7 @@ impl Page {
                 }
                 Action::Delete => {
                     if !file.is_file() {
-                        return Err(Error::other("仅支持移除文件，文件夹请使用隐藏开关"));
+                        return Err(Error::other(t!("仅支持移除文件，文件夹请使用隐藏开关")));
                     }
                     if auto {
                         backup::save_file(file, &it.name)?;
@@ -902,14 +902,14 @@ impl Page {
                         return Err(e);
                     }
                 }
-                _ => return Err(Error::other("该文件操作不受支持")),
+                _ => return Err(Error::other(t!("该文件操作不受支持"))),
             }
             return Ok(None);
         }
         match (self, a) {
             (Self::New, Action::Enable(on)) => reg::rename(p, if *on { "ShellNew" } else { "-ShellNew" })?,
             (Self::New, Action::Rename(n)) => {
-                let c = class(&it.id).ok_or(Error::other("文件关联已失效"))?;
+                let c = class(&it.id).ok_or(Error::other(t!("文件关联已失效")))?;
                 reg::set_string(&c, "FriendlyTypeName", n.trim())?;
                 reg::delete_value(p, "MenuText")?
             }
@@ -919,7 +919,7 @@ impl Page {
             (Self::Open, Action::Rename(n)) => reg::set_string(&it.id, "FriendlyAppName", n.trim())?,
             (Self::Open, Action::Command(cmd)) => {
                 if cmd.trim().is_empty() {
-                    return Err(Error::other("命令不能为空"));
+                    return Err(Error::other(t!("命令不能为空")));
                 }
                 reg::set_string(p, "", cmd.trim())?
             }
@@ -943,13 +943,13 @@ fn next_key(base: &str) -> io::Result<String> {
         .filter_map(|n| n.strip_prefix("Item")?.parse::<u32>().ok())
         .max()
         .unwrap_or(0);
-    Ok(format!("Item{:08}", max.checked_add(1).ok_or(Error::other("编号已用完"))?))
+    Ok(format!("Item{:08}", max.checked_add(1).ok_or(Error::other(t!("编号已用完")))?))
 }
 fn neighbor(i: usize, d: isize, len: usize) -> io::Result<usize> {
-    i.checked_add_signed(d).filter(|j| *j < len).ok_or(Error::other("已经在边界了"))
+    i.checked_add_signed(d).filter(|j| *j < len).ok_or(Error::other(t!("已经在边界了")))
 }
 pub fn placeholder() -> MenuItem {
-    entry("", "新菜单")
+    entry("", t!("新菜单"))
 }
 
 #[cfg(test)]

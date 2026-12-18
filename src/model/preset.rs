@@ -539,8 +539,14 @@ const GROUPS: &[(&str, &str, &[Preset])] = &[
 ];
 
 impl Preset {
+    /// 显示名：`@dll,-编号` 由系统按自身语言给出，其余按程序界面语言翻译
     pub fn title(&self) -> String {
-        text::plain_label(&text::resolve(self.name).unwrap_or_else(|| self.key.into()))
+        let name = if self.name.starts_with('@') {
+            text::resolve(self.name).unwrap_or_else(|| self.key.into())
+        } else {
+            crate::i18n::tr(self.name).into()
+        };
+        text::plain_label(&name)
     }
 
     pub fn multi(&self) -> bool {
@@ -588,7 +594,9 @@ impl Preset {
     }
 
     fn write(&self, key: &RegKey, app: &str) -> io::Result<()> {
-        key.set_value("MUIVerb", &self.name)?;
+        // 系统资源名原样写入，由系统按语言显示；其余写入当前界面语言的名称
+        let name = if self.name.starts_with('@') { self.name } else { crate::i18n::tr(self.name) };
+        key.set_value("MUIVerb", &name)?;
         if !self.icon.is_empty() {
             key.set_value("Icon", &win32::expand_env(self.icon))?;
         }

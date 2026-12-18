@@ -102,15 +102,24 @@ fn find_file(guid: &str) -> Option<String> {
     None
 }
 
-/// 菜单名称：字典 → COM 注册名 → 文件说明 → 文件名
+/// 菜单名称：字典 → COM 注册名 → 文件说明 → 文件名。
+/// 字典里的 Text 是中文，非中文界面先用 `<语言>-Text` 和程序自己注册的名称，都没有才退回中文
 pub fn name(guid: &str) -> Option<String> {
+    let chinese = crate::i18n::chinese();
+    let culture = lookup(guid, &format!("{}-Text", crate::i18n::current())).map(str::to_string);
     let from_dic = lookup(guid, "ResText")
         .and_then(|t| text::resolve(&absolute_resource(guid, t)))
-        .or_else(|| lookup(guid, "zh-CN-Text").map(str::to_string))
-        .or_else(|| lookup(guid, "Text").and_then(text::resolve));
+        .or(culture)
+        .or_else(|| chinese.then(|| lookup(guid, "zh-CN-Text").map(str::to_string)).flatten())
+        .or_else(|| chinese.then(|| lookup(guid, "Text").and_then(text::resolve)).flatten());
     if from_dic.is_some() {
         return from_dic;
     }
+    registered_name(guid).or_else(|| lookup(guid, "zh-CN-Text").or(lookup(guid, "Text")).and_then(text::resolve))
+}
+
+/// COM 注册名 → 文件说明 → 文件名
+fn registered_name(guid: &str) -> Option<String> {
     for root in CLSID_PATHS {
         for value in ["LocalizedString", "InfoTip", ""] {
             let key = format!(r"{root}\{}", braced(guid));

@@ -16,7 +16,7 @@ fn split(path: &str) -> io::Result<(HKEY, &str)> {
         "HKEY_CURRENT_USER" => HKEY_CURRENT_USER,
         "HKEY_LOCAL_MACHINE" => HKEY_LOCAL_MACHINE,
         _ => {
-            return Err(io::Error::new(ErrorKind::InvalidInput, format!("不支持的注册表根键：{root}")));
+            return Err(io::Error::new(ErrorKind::InvalidInput, t!("不支持的注册表根键：{}", root)));
         }
     };
     Ok((hkey, sub))
@@ -131,7 +131,7 @@ pub fn delete_tree(path: &str) -> io::Result<()> {
     let (root, sub) = split(path)?;
     // 防御：绝不允许把根键或一级项整个删掉
     if !sub.contains('\\') {
-        return Err(io::Error::new(ErrorKind::InvalidInput, "拒绝删除顶层注册表项"));
+        return Err(io::Error::new(ErrorKind::InvalidInput, t!("拒绝删除顶层注册表项")));
     }
     // HKEY_CLASSES_ROOT 是 HKCU 与 HKLM 的合并视图：同名项可能两边都有，
     // 删掉用户那份后系统那份会重新露出来，所以最多删两次。
@@ -147,7 +147,7 @@ pub fn delete_tree(path: &str) -> io::Result<()> {
 /// 移动整棵子树：先完整复制，成功后才删除来源，中途失败不会丢数据
 pub fn move_tree(src: &str, dst: &str) -> io::Result<()> {
     if !exists(src) {
-        return Err(io::Error::new(ErrorKind::NotFound, "菜单项已不存在"));
+        return Err(io::Error::new(ErrorKind::NotFound, t!("菜单项已不存在")));
     }
     create(dst)?;
     with_access(dst, || {
@@ -164,7 +164,7 @@ pub fn insert(path: &str, init: impl FnOnce(&RegKey) -> io::Result<()>) -> io::R
     let root = RegKey::predef(root);
     let (key, state) = root.create_subkey(sub)?;
     if state != REG_CREATED_NEW_KEY {
-        return Err(io::Error::other("已有同名项目，请刷新列表"));
+        return Err(io::Error::other(t!("已有同名项目，请刷新列表")));
     }
     let result = init(&key);
     if result.is_err() {

@@ -7,6 +7,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[macro_use]
+mod i18n;
 mod model;
 mod ui;
 mod win32;
@@ -16,6 +18,8 @@ use ui::app::AppView;
 
 fn main() {
     win32::enable_dpi_awareness();
+    // 读取真实菜单的子进程也会返回错误说明，所以语言要最先设好
+    i18n::set(&model::config::Config::load().language);
     let args: Vec<String> = std::env::args().skip(1).collect();
     // 内部用途：作为子进程读取真实菜单，必须先于提权与单实例检查
     if let [flag, request] = args.as_slice() {

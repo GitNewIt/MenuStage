@@ -19,10 +19,10 @@ impl Group {
 
     pub fn title(self) -> &'static str {
         match self {
-            Group::Common => "常用场景",
-            Group::FileType => "文件类型",
-            Group::Sub => "子菜单",
-            Group::Settings => "程序设置",
+            Group::Common => t!("常用场景"),
+            Group::FileType => t!("文件类型"),
+            Group::Sub => t!("子菜单"),
+            Group::Settings => t!("程序设置"),
         }
     }
 
@@ -55,18 +55,18 @@ pub enum Scene {
 impl Scene {
     pub fn title(self) -> &'static str {
         match self {
-            Scene::File => "文件",
-            Scene::Folder => "文件夹",
-            Scene::Background => "目录背景",
-            Scene::Desktop => "桌面背景",
-            Scene::Drive => "磁盘分区",
-            Scene::Computer => "此电脑",
-            Scene::RecycleBin => "回收站",
-            Scene::Library => "库",
-            Scene::LnkFile => "快捷方式",
-            Scene::UwpLnk => "UWP 应用",
-            Scene::ExeFile => "exe 程序",
-            Scene::UnknownType => "未知格式",
+            Scene::File => t!("文件"),
+            Scene::Folder => t!("文件夹"),
+            Scene::Background => t!("目录背景"),
+            Scene::Desktop => t!("桌面背景"),
+            Scene::Drive => t!("磁盘分区"),
+            Scene::Computer => t!("此电脑"),
+            Scene::RecycleBin => t!("回收站"),
+            Scene::Library => t!("库"),
+            Scene::LnkFile => t!("快捷方式"),
+            Scene::UwpLnk => t!("UWP 应用"),
+            Scene::ExeFile => t!("exe 程序"),
+            Scene::UnknownType => t!("未知格式"),
         }
     }
 
@@ -159,22 +159,22 @@ impl Subject {
     pub fn hint(&self) -> String {
         if let Some(path) = self.picked() {
             let name = Path::new(path).file_name().map_or(path.into(), |n| n.to_string_lossy());
-            return format!("右键“{name}”");
+            return t!("右键“{}”", name);
         }
         match (self.scene, &self.sample) {
-            (Scene::File, Sample::Extension(ext)) => format!("右键 {ext} 文件"),
-            (Scene::File, _) => "右键文件".into(),
-            (Scene::Folder, _) => "右键文件夹".into(),
-            (Scene::Background, _) => "右键文件夹空白处".into(),
-            (Scene::Desktop, _) => "右键桌面空白处".into(),
-            (Scene::Drive, _) => "右键磁盘".into(),
-            (Scene::Computer, _) => "右键“此电脑”".into(),
-            (Scene::RecycleBin, _) => "右键“回收站”".into(),
-            (Scene::Library, _) => "右键库".into(),
-            (Scene::LnkFile, _) => "右键快捷方式".into(),
-            (Scene::UwpLnk, _) => "右键应用商店程序".into(),
-            (Scene::ExeFile, _) => "右键 exe 程序".into(),
-            (Scene::UnknownType, _) => "右键没有关联程序的文件".into(),
+            (Scene::File, Sample::Extension(ext)) => t!("右键 {} 文件", ext),
+            (Scene::File, _) => t!("右键文件").into(),
+            (Scene::Folder, _) => t!("右键文件夹").into(),
+            (Scene::Background, _) => t!("右键文件夹空白处").into(),
+            (Scene::Desktop, _) => t!("右键桌面空白处").into(),
+            (Scene::Drive, _) => t!("右键磁盘").into(),
+            (Scene::Computer, _) => t!("右键“此电脑”").into(),
+            (Scene::RecycleBin, _) => t!("右键“回收站”").into(),
+            (Scene::Library, _) => t!("右键库").into(),
+            (Scene::LnkFile, _) => t!("右键快捷方式").into(),
+            (Scene::UwpLnk, _) => t!("右键应用商店程序").into(),
+            (Scene::ExeFile, _) => t!("右键 exe 程序").into(),
+            (Scene::UnknownType, _) => t!("右键没有关联程序的文件").into(),
         }
     }
 
@@ -258,7 +258,7 @@ impl Subject {
             return if Path::new(path).exists() {
                 item(path)
             } else {
-                Err(io::Error::new(io::ErrorKind::NotFound, "所选的文件或文件夹已不存在"))
+                Err(io::Error::new(io::ErrorKind::NotFound, t!("所选的文件或文件夹已不存在")))
             };
         }
         match (self.scene, &self.sample) {
@@ -276,7 +276,7 @@ impl Subject {
                     .flatten()
                     .map(|e| e.file_name().to_string_lossy().into_owned())
                     .find(|n| n.to_lowercase().ends_with(".library-ms"))
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "这台电脑没有启用库"))?;
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("这台电脑没有启用库")))?;
                 // 必须从“库”这个虚拟文件夹进入，直接用磁盘路径会被当成普通文件
                 item(&format!(r"::{{031E4825-7B94-4DC3-B131-E946B44C8DD5}}\{name}"))
             }
@@ -284,7 +284,7 @@ impl Subject {
                 let menu = win32::expand_env(r"%ProgramData%\Microsoft\Windows\Start Menu\Programs");
                 find_shortcut(Path::new(&menu), 4)
                     .map(|p| Target::Item(p.display().to_string()))
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "没有找到可作示例的快捷方式"))
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, t!("没有找到可作示例的快捷方式")))
             }
             // “设置”应用每台电脑都有
             (Scene::UwpLnk, _) => item(
@@ -303,7 +303,7 @@ fn sample_dir() -> PathBuf {
 /// 指定格式的空白示例文件
 fn sample_file(ext: &str) -> io::Result<String> {
     std::fs::create_dir_all(sample_dir())?;
-    let path = sample_dir().join(format!("示例{ext}"));
+    let path = sample_dir().join(t!("示例{}", ext));
     if !path.exists() {
         std::fs::write(&path, [])?;
     }
@@ -311,7 +311,7 @@ fn sample_file(ext: &str) -> io::Result<String> {
 }
 
 fn sample_folder() -> io::Result<String> {
-    let path = sample_dir().join("示例文件夹");
+    let path = sample_dir().join(t!("示例文件夹"));
     std::fs::create_dir_all(&path)?;
     Ok(path.display().to_string())
 }

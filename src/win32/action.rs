@@ -53,12 +53,12 @@ fn dispatch(args: &[String]) -> io::Result<()> {
         ["restart-explorer"] => super::restart_explorer(),
         ["hosts"] => shell_execute("notepad.exe", &expand_env(r"%SystemRoot%\System32\drivers\etc\hosts"), true),
         ["flush-dns"] => {
-            quiet("ipconfig.exe", &["/flushdns"], "刷新 DNS 缓存失败")?;
-            message("已刷新 DNS 缓存。", MB_ICONINFORMATION);
+            quiet("ipconfig.exe", &["/flushdns"], t!("刷新 DNS 缓存失败"))?;
+            message(t!("已刷新 DNS 缓存。"), MB_ICONINFORMATION);
             Ok(())
         }
         ["battery"] => battery_report(),
-        _ => Err(Error::other("不认识的菜单命令，请在 MenuStage 里重新打开该菜单的开关")),
+        _ => Err(Error::other(t!("不认识的菜单命令，请在 MenuStage 里重新打开该菜单的开关"))),
     }
 }
 
@@ -123,7 +123,7 @@ fn copy_text(text: &str) -> io::Result<()> {
             std::thread::sleep(std::time::Duration::from_millis(50));
             opened = OpenClipboard(None);
         }
-        opened.map_err(|_| Error::other("剪贴板正被其他程序占用，请稍后再试"))?;
+        opened.map_err(|_| Error::other(t!("剪贴板正被其他程序占用，请稍后再试")))?;
         let result = (|| -> windows::core::Result<()> {
             EmptyClipboard()?;
             let memory = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2)?;
@@ -145,9 +145,9 @@ fn copy_text(text: &str) -> io::Result<()> {
 fn read_text(file: &Path) -> io::Result<String> {
     const LIMIT: u64 = 32 * 1024 * 1024;
     if file.metadata()?.len() > LIMIT {
-        return Err(Error::other("文件超过 32 MB，不适合复制到剪贴板"));
+        return Err(Error::other(t!("文件超过 32 MB，不适合复制到剪贴板")));
     }
-    decode(&std::fs::read(file)?).ok_or_else(|| Error::other("这不是文本文件，无法复制内容"))
+    decode(&std::fs::read(file)?).ok_or_else(|| Error::other(t!("这不是文本文件，无法复制内容")))
 }
 
 /// 依次按 BOM、UTF-8、系统编码（中文系统为 GBK）识别文本；含有空字节的视为二进制文件
@@ -201,12 +201,9 @@ fn is_protected(path: &Path) -> bool {
 fn take_ownership(path: &Path) -> io::Result<()> {
     let folder = path.is_dir();
     if is_protected(path) {
-        return Err(Error::other("这是磁盘根目录或系统目录，改动权限可能让系统无法正常工作，已取消。"));
+        return Err(Error::other(t!("这是磁盘根目录或系统目录，改动权限可能让系统无法正常工作，已取消。")));
     }
-    let question = format!(
-        "要取得下面这个文件夹及其全部内容的所有权吗？\n\n{}\n\n管理员会获得完全控制，原来的所有者会被替换，且无法自动还原。",
-        path.display()
-    );
+    let question = t!("要取得下面这个文件夹及其全部内容的所有权吗？\n\n{}\n\n管理员会获得完全控制，原来的所有者会被替换，且无法自动还原。", path.display());
     if folder && !message(&question, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) {
         return Ok(());
     }
@@ -219,10 +216,10 @@ fn take_ownership(path: &Path) -> io::Result<()> {
         own.extend(["/r", "/skipsl", "/d", "y"]);
         grant.extend(["/t", "/l"]);
     }
-    let error = "部分内容没有处理成功，可能正被其他程序使用或受安全软件保护。";
+    let error = t!("部分内容没有处理成功，可能正被其他程序使用或受安全软件保护。");
     quiet("takeown.exe", &own, error)?;
     quiet("icacls.exe", &grant, error)?;
-    message("已取得所有权，管理员现在可以完全控制。", MB_ICONINFORMATION);
+    message(t!("已取得所有权，管理员现在可以完全控制。"), MB_ICONINFORMATION);
     Ok(())
 }
 
@@ -234,13 +231,13 @@ fn desktop_shortcut(path: &Path) -> io::Result<()> {
         PathBuf::from(text.map_err(Error::other)?)
     };
     let name = if path.is_dir() { path.file_name() } else { path.file_stem() }
-        .ok_or(Error::other("无法为它创建快捷方式"))?
+        .ok_or(Error::other(t!("无法为它创建快捷方式")))?
         .to_string_lossy()
         .into_owned();
     let link = (1..1000)
         .map(|i| desktop.join(if i == 1 { format!("{name}.lnk") } else { format!("{name} ({i}).lnk") }))
         .find(|p| !p.exists())
-        .ok_or(Error::other("桌面上的同名快捷方式太多了"))?;
+        .ok_or(Error::other(t!("桌面上的同名快捷方式太多了")))?;
     links::create(&link, &path.to_string_lossy(), "", "", false)
 }
 
@@ -249,7 +246,7 @@ fn set_visibility(path: &Path, kind: &str) -> io::Result<()> {
         "normal" => links::set_visibility(path, false, false),
         "hidden" => links::set_visibility(path, true, false),
         "system" => links::set_visibility(path, true, true),
-        _ => Err(Error::other("不认识的隐藏方式")),
+        _ => Err(Error::other(t!("不认识的隐藏方式"))),
     }
 }
 
@@ -313,13 +310,13 @@ fn set_power_plan(plan: &str) -> io::Result<()> {
         "high" => "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
         _ => "381b4222-f694-41f0-9685-ff5bb260df2e",
     };
-    quiet("powercfg.exe", &["/setactive", id], "这台电脑没有这个电源计划。")
+    quiet("powercfg.exe", &["/setactive", id], t!("这台电脑没有这个电源计划。"))
 }
 
 fn show_wallpaper() -> io::Result<()> {
     let file = reg::get_string(r"HKEY_CURRENT_USER\Control Panel\Desktop", "WallPaper")
         .filter(|f| Path::new(f).is_file())
-        .ok_or(Error::other("没有找到壁纸文件，当前可能使用纯色背景或 Windows 聚焦。"))?;
+        .ok_or(Error::other(t!("没有找到壁纸文件，当前可能使用纯色背景或 Windows 聚焦。")))?;
     // /select 与路径之间不能有空格，标准的参数转义会破坏这个格式
     Command::new("explorer.exe").raw_arg(format!("/select,\"{file}\"")).spawn()?;
     Ok(())
@@ -328,7 +325,7 @@ fn show_wallpaper() -> io::Result<()> {
 fn battery_report() -> io::Result<()> {
     let file = std::env::temp_dir().join("MenuStage-BatteryReport.html");
     let path = file.to_string_lossy();
-    quiet("powercfg.exe", &["/batteryreport", "/output", &path], "无法生成报告，这台电脑可能没有电池。")?;
+    quiet("powercfg.exe", &["/batteryreport", "/output", &path], t!("无法生成报告，这台电脑可能没有电池。"))?;
     shell_execute(&path, "", false)
 }
 

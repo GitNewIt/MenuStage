@@ -45,7 +45,7 @@ impl AppView {
             .py(px(12.))
             .text_size(px(12.5));
         if self.page.tree() {
-            row = row.child(self.button("back", "← 返回").on_click(cx.listener(|v, _, _, cx| {
+            row = row.child(self.button("back", t!("← 返回")).on_click(cx.listener(|v, _, _, cx| {
                 if let Some((page, _, id)) = v.trail.pop() {
                     v.navigate(page, Some(id), cx)
                 }
@@ -54,29 +54,22 @@ impl AppView {
             path.extend(self.trail.iter().map(|(_, name, _)| name.as_str()));
             row.child(self.row_text(path.join("  ›  ")))
         } else if self.page == Page::Root {
-            let title = format!(
-                "{}时看到的菜单{}",
-                self.subject.hint(),
-                if self.loading && !self.stage.rows.is_empty() { "（正在更新…）" } else { "" }
-            );
+            let title = t!("{}时看到的菜单{}", self.subject.hint(), if self.loading && !self.stage.rows.is_empty() { t!("（正在更新…）") } else { "" });
             if self.subject.picked().is_none() {
                 return row.child(title);
             }
             let scene = self.subject.scene;
-            row.flex_col().child(title).child(self.button("use-sample", "换回示例").on_click(cx.listener(
+            row.flex_col().child(title).child(self.button("use-sample", t!("换回示例")).on_click(cx.listener(
                 move |v, _, _, cx| {
                     v.switch_subject(Subject { scene, sample: Sample::Extension(".txt") }, cx)
                 },
             )))
         } else if self.page == Page::Drag {
-            row.child("按住右键拖动文件，松手时看到的菜单")
+            row.child(t!("按住右键拖动文件，松手时看到的菜单"))
         } else if self.page == Page::Blocked {
-            row.child("已锁定的扩展，资源管理器在任何地方都不会加载")
+            row.child(t!("已锁定的扩展，资源管理器在任何地方都不会加载"))
         } else {
-            row.child(format!(
-                "“{}”里的菜单",
-                Page::TABS.into_iter().find(|(p, _, _)| *p == self.page).unwrap().1
-            ))
+            row.child(t!("“{}”里的菜单", i18n::tr(Page::TABS.into_iter().find(|(p, _, _)| *p == self.page).unwrap().1)))
         }
     }
     pub(super) fn jump(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -98,7 +91,7 @@ impl AppView {
             };
             if let Some(page) = target {
                 return Some(
-                    self.primary_button("manage", "管理里面的菜单")
+                    self.primary_button("manage", t!("管理里面的菜单"))
                         .on_click(cx.listener(move |v, _, _, cx| v.open_sub(page.clone(), cx))),
                 );
             }
@@ -107,10 +100,10 @@ impl AppView {
         if !it.multi {
             return None;
         }
-        Some(self.primary_button("inside", "管理里面的菜单").on_click(cx.listener(move |v, _, _, cx| {
+        Some(self.primary_button("inside", t!("管理里面的菜单")).on_click(cx.listener(move |v, _, _, cx| {
             let page = Page::child(&it.path);
             if page == v.page || v.trail.iter().any(|(p, _, _)| *p == page) {
-                v.notify_user("该命令循环引用了上级菜单", true, cx);
+                v.notify_user(t!("该命令循环引用了上级菜单"), true, cx);
                 return;
             }
             v.trail.push((v.page.clone(), it.name.clone(), it.id.clone()));
@@ -155,7 +148,7 @@ impl AppView {
             .pt(px(18.))
             .pb(px(8.))
             .text_size(px(12.5))
-            .child("系统选项");
+            .child(t!("系统选项"));
         Some(div().w_full().flex().flex_col().items_center().child(title).child(card))
     }
     fn group_detail(&self, it: &MenuItem, cx: &mut Context<Self>) -> Div {
@@ -171,20 +164,20 @@ impl AppView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child("显示整组")
+                    .child(t!("显示整组"))
                     .child(self.item_switch("group-toggle".into(), it, None, cx)),
             )
-            .child(format!("共 {} 项", self.group_items(it).count()))
-            .child(self.detail("文件夹", it.path.clone()))
+            .child(t!("共 {} 项", self.group_items(it).count()))
+            .child(self.detail(t!("文件夹"), it.path.clone()))
             .child(
                 div()
                     .flex()
                     .gap(px(6.))
-                    .child(self.button("reset-group", "恢复默认").on_click(
+                    .child(self.button("reset-group", t!("恢复默认")).on_click(
                         cx.listener(move |v, _, _, cx| v.request(reset.clone(), Action::ResetGroup, cx)),
                     ))
                     .child(
-                        self.button("delete-group", "删除分组").text_color(self.theme.danger).on_click(
+                        self.button("delete-group", t!("删除分组")).text_color(self.theme.danger).on_click(
                             cx.listener(move |v, _, _, cx| v.request(delete.clone(), Action::Delete, cx)),
                         ),
                     ),
@@ -214,13 +207,13 @@ impl AppView {
             .child(
                 div()
                     .child(
-                        div().pb(px(6.)).text_size(px(12.)).text_color(self.theme.fg_muted).child("分组"),
+                        div().pb(px(6.)).text_size(px(12.)).text_color(self.theme.fg_muted).child(t!("分组")),
                     )
                     .child(groups),
             )
             .children(admin.map(|on| {
                 let target = it.clone();
-                div().flex().items_center().justify_between().child("以管理员身份运行").child(
+                div().flex().items_center().justify_between().child(t!("以管理员身份运行")).child(
                     self.switch("run-as-admin".into(), on).on_click(
                         cx.listener(move |v, _, _, cx| v.request(target.clone(), Action::Admin(!on), cx)),
                     ),
@@ -235,7 +228,7 @@ impl AppView {
         let mut card = self.card();
         if self.stage.items.is_empty() {
             return card.child(div().p(px(14.)).child(self.stage.error.clone().unwrap_or_else(|| {
-                if self.loading { "正在读取…".into() } else { "暂无菜单项".into() }
+                if self.loading { t!("正在读取…").into() } else { t!("暂无菜单项").into() }
             })));
         }
         for (i, row) in self.stage.rows.iter().enumerate() {
@@ -266,7 +259,7 @@ impl AppView {
             let special = sub::divider(it) || it.path.is_empty();
             let id = id.clone();
             if sub::is_group(&id) {
-                let name = if it.enabled { it.name.clone() } else { format!("{}（整组已隐藏）", it.name) };
+                let name = if it.enabled { it.name.clone() } else { t!("{}（整组已隐藏）", it.name) };
                 card = card.child(
                     self.row(format!("sub-{i}"), self.selected.as_ref() == Some(&id))
                         .text_size(px(12.))
@@ -285,9 +278,9 @@ impl AppView {
                 .when(it.multi, |el| el.child(self.glyph("\u{E76C}", 11.)))
                 .when(self.page == Page::Blocked, |el| {
                     let tag = match it.kind {
-                        Kind::Packaged { .. } => "新式菜单",
-                        Kind::Shell => "格式错误",
-                        _ => "已锁定",
+                        Kind::Packaged { .. } => t!("新式菜单"),
+                        Kind::Shell => t!("格式错误"),
+                        _ => t!("已锁定"),
                     };
                     el.child(div().text_size(px(12.)).text_color(self.theme.fg_muted).child(tag))
                 })
@@ -321,25 +314,25 @@ impl AppView {
                     .items_center()
                     .gap(px(8.))
                     .child(self.menu_icon(it, 28., window))
-                    .child(if it.enabled { "已启用" } else { "已禁用" }),
+                    .child(if it.enabled { t!("已启用") } else { t!("已禁用") }),
             );
         }
         if self.page == Page::New && sub::fixed(it) {
             body = body
-                .child(self.detail(if it.id.starts_with('.') { "扩展名" } else { "类型" }, it.id.clone()))
-                .child("此项位置固定");
+                .child(self.detail(if it.id.starts_with('.') { t!("扩展名") } else { t!("类型") }, it.id.clone()))
+                .child(t!("此项位置固定"));
         } else if self.page == Page::New {
             let locked = self.stage.options.contains(&(Toggle::LockNew, true));
             body = body
-                .child(self.detail("扩展名", it.id.clone()))
-                .when(!locked, |el| el.child("顺序可能被系统重置，可以在列表下方锁定。"))
+                .child(self.detail(t!("扩展名"), it.id.clone()))
+                .when(!locked, |el| el.child(t!("顺序可能被系统重置，可以在列表下方锁定。")))
         }
         if matches!(self.page, Page::Shared(_)) {
-            body = body.child("修改命令会影响所有引用它的菜单。删除只会移除当前引用。")
+            body = body.child(t!("修改命令会影响所有引用它的菜单。删除只会移除当前引用。"))
         }
         if self.page.tree() || self.page == Page::WinX || self.page == Page::New && !sub::fixed(it) {
             let mut row = div().flex().gap(px(6.));
-            for (label, delta) in [("上移", -1), ("下移", 1)] {
+            for (label, delta) in [(t!("上移"), -1), (t!("下移"), 1)] {
                 let target = it.clone();
                 row = row.child(self.button(label, label).on_click(
                     cx.listener(move |v, _, _, cx| v.request(target.clone(), Action::Move(delta), cx)),
@@ -352,10 +345,10 @@ impl AppView {
         }
         if !it.path.is_empty() {
             body = body
-                .child(self.detail(if self.page.files() { "文件" } else { "注册表位置" }, it.path.clone()))
+                .child(self.detail(if self.page.files() { t!("文件") } else { t!("注册表位置") }, it.path.clone()))
         }
         if let Some(cmd) = it.command.clone() {
-            body = body.child(self.detail("命令", cmd))
+            body = body.child(self.detail(t!("命令"), cmd))
         }
         if self.page.tree() && !special {
             return body.child(self.render_actions(it, cx));
@@ -363,19 +356,19 @@ impl AppView {
         let mut row = div().flex().flex_wrap().gap(px(6.));
         if !special {
             row = row.child(
-                self.button("rename", "改名称")
+                self.button("rename", t!("改名称"))
                     .on_click(cx.listener(|v, _, w, cx| v.start_edit(Field::Name, w, cx))),
             );
             if self.page == Page::Open || self.page.files() && it.command.is_some() {
                 row = row.child(
-                    self.button("change-command", "改命令")
+                    self.button("change-command", t!("改命令"))
                         .on_click(cx.listener(|v, _, w, cx| v.start_edit(Field::Command, w, cx))),
                 )
             }
             if self.page == Page::New || it.path.to_lowercase().ends_with(".lnk") {
                 let target = it.clone();
                 row = row.child(
-                    self.button("icon", "改图标")
+                    self.button("icon", t!("改图标"))
                         .on_click(cx.listener(move |v, _, w, cx| v.pick_icon(target.clone(), w, cx))),
                 )
             }
@@ -383,7 +376,7 @@ impl AppView {
         let target = it.clone();
         body.child(
             row.child(
-                self.button("delete", "删除")
+                self.button("delete", t!("删除"))
                     .text_color(self.theme.danger)
                     .on_click(cx.listener(move |v, _, _, cx| v.request(target.clone(), Action::Delete, cx))),
             ),
@@ -391,11 +384,11 @@ impl AppView {
     }
     pub(super) fn add_buttons(&self, cx: &mut Context<Self>) -> Div {
         let title = match self.page {
-            Page::New => "+ 添加格式",
-            Page::Open => "+ 添加程序",
-            Page::Drag => "+ 添加扩展",
-            Page::Blocked => "+ 添加 GUID",
-            _ => "+ 添加菜单",
+            Page::New => t!("+ 添加格式"),
+            Page::Open => t!("+ 添加程序"),
+            Page::Drag => t!("+ 添加扩展"),
+            Page::Blocked => t!("+ 添加 GUID"),
+            _ => t!("+ 添加菜单"),
         };
         div()
             .flex()
@@ -409,11 +402,11 @@ impl AppView {
                     } else if rule {
                         "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}"
                     } else {
-                        "名称"
+                        t!("名称")
                     },
-                    if v.page == Page::New { "选择模板文件" } else { "程序路径" },
-                    "参数（可选）",
-                    "图标路径（可选）",
+                    if v.page == Page::New { t!("选择模板文件") } else { t!("程序路径") },
+                    t!("参数（可选）"),
+                    t!("图标路径（可选）"),
                 ]
                 .map(|hint| {
                     cx.new(|cx| {
@@ -427,7 +420,7 @@ impl AppView {
                         .map(|p| p.file_name().unwrap().to_string_lossy().into())
                         .collect()
                 } else if v.page == Page::Drag {
-                    rules::DRAG_SOURCES.iter().map(|(_, title)| title.to_string()).collect()
+                    rules::DRAG_SOURCES.iter().map(|(_, title)| i18n::tr(title).to_string()).collect()
                 } else {
                     vec![]
                 };
@@ -445,7 +438,7 @@ impl AppView {
                 cx.notify()
             })))
             .when(self.page == Page::Root && self.subject.scene.has_presets(), |el| {
-                el.child(self.button("presets", "+ 常用菜单").on_click(cx.listener(|v, _, _, cx| {
+                el.child(self.button("presets", t!("+ 常用菜单")).on_click(cx.listener(|v, _, _, cx| {
                     v.form = None;
                     v.editor = None;
                     v.presets = Some(vec![]);
@@ -454,12 +447,12 @@ impl AppView {
                 })))
             })
             .when(self.page == Page::WinX, |el| {
-                el.child(self.button("new-group", "+ 新建分组").on_click(
+                el.child(self.button("new-group", t!("+ 新建分组")).on_click(
                     cx.listener(|v, _, _, cx| v.request(sub::placeholder(), Action::NewGroup, cx)),
                 ))
             })
             .when(self.page.tree(), |el| {
-                el.child(self.button("separator", "+ 分隔线").on_click(
+                el.child(self.button("separator", t!("+ 分隔线")).on_click(
                     cx.listener(|v, _, _, cx| v.request(sub::placeholder(), Action::Separator, cx)),
                 ))
             })
@@ -471,13 +464,13 @@ impl AppView {
             .flex()
             .flex_col()
             .text_size(px(13.))
-            .child(div().text_size(px(17.)).child("常用菜单"))
+            .child(div().text_size(px(17.)).child(t!("常用菜单")))
             .child(
                 div()
                     .pt(px(4.))
                     .text_size(px(12.))
                     .text_color(muted)
-                    .child("打开开关就加入左边的菜单，关闭则移除。"),
+                    .child(t!("打开开关就加入左边的菜单，关闭则移除。")),
             );
         let mut group = "";
         for (i, p) in list.iter().enumerate() {
@@ -489,11 +482,11 @@ impl AppView {
                         .pb(px(4.))
                         .text_size(px(12.))
                         .text_color(muted)
-                        .child(format!("适合：{group}")),
+                        .child(t!("适合：{}", i18n::tr(group))),
                 );
             }
             let (entry, repair) = (p.clone(), p.clone());
-            let hint = if p.stale { "MenuStage 换了位置，这个菜单已失效" } else { p.preset.hint };
+            let hint = if p.stale { t!("MenuStage 换了位置，这个菜单已失效") } else { i18n::tr(p.preset.hint) };
             body = body.child(
                 div()
                     .py(px(7.))
@@ -522,7 +515,7 @@ impl AppView {
                             }),
                     )
                     .when(p.stale, |el| {
-                        el.child(self.button(format!("preset-fix-{i}"), "修复").on_click(cx.listener(
+                        el.child(self.button(format!("preset-fix-{i}"), t!("修复")).on_click(cx.listener(
                             move |v, _, _, cx| {
                                 let action = Action::Preset(repair.base.clone(), repair.preset, true);
                                 v.request(sub::placeholder(), action, cx)
@@ -575,7 +568,7 @@ impl AppView {
             return;
         }
         let search = cx.new(|cx| {
-            TextInput::with_placeholder("搜索名称或命令", self.theme, Arc::new(AtomicBool::new(true)), cx)
+            TextInput::with_placeholder(t!("搜索名称或命令"), self.theme, Arc::new(AtomicBool::new(true)), cx)
         });
         let observer = cx.observe(&search, |_, _, cx| cx.notify());
         w.focus(&search.focus_handle(cx), cx);
@@ -625,7 +618,7 @@ impl AppView {
             }
             shown += 1;
             let checked = p.checked.contains(&i);
-            let name = if it.enabled { it.name.clone() } else { format!("{}（已禁用）", it.name) };
+            let name = if it.enabled { it.name.clone() } else { t!("{}（已禁用）", it.name) };
             list = list.child(
                 self.row(format!("copy-{i}"), checked)
                     .child(self.glyph(if checked { "\u{E73A}" } else { "\u{E739}" }, 16.))
@@ -643,11 +636,11 @@ impl AppView {
         }
         if shown == 0 {
             list = list.child(div().p(px(10.)).child(if p.items.is_none() {
-                "正在读取母菜单…"
+                t!("正在读取母菜单…")
             } else if query.is_empty() {
-                "母菜单中没有可复制的普通命令"
+                t!("母菜单中没有可复制的普通命令")
             } else {
-                "没有匹配的菜单"
+                t!("没有匹配的菜单")
             }))
         }
         let count = p.checked.len();
@@ -667,11 +660,11 @@ impl AppView {
                     .child(p.search.clone()),
             )
             .child(list)
-            .child(format!("已选择 {count} 项"))
+            .child(t!("已选择 {} 项", count))
             .child(
                 self.button(
                     "disable-after-copy",
-                    if p.disable { "☑ 复制后禁用原菜单" } else { "☐ 复制后禁用原菜单" },
+                    if p.disable { t!("☑ 复制后禁用原菜单") } else { t!("☐ 复制后禁用原菜单") },
                 )
                 .on_click(cx.listener(|v, _, _, cx| {
                     if let Some(p) = v.form.as_mut().and_then(|f| f.picker.as_mut()) {
@@ -684,12 +677,12 @@ impl AppView {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(self.button("cancel-copy", "取消").on_click(cx.listener(|v, _, _, cx| {
+                    .child(self.button("cancel-copy", t!("取消")).on_click(cx.listener(|v, _, _, cx| {
                         v.form = None;
                         cx.notify()
                     })))
                     .child(
-                        self.primary_button("apply-copy", "复制添加")
+                        self.primary_button("apply-copy", t!("复制添加"))
                             .when(count == 0 || self.busy, |el| el.opacity(0.5))
                             .on_click(cx.listener(|v, _, _, cx| {
                                 let Some(p) = v.form.as_ref().and_then(|f| f.picker.as_ref()) else { return };
@@ -718,14 +711,14 @@ impl AppView {
             .flex_col()
             .gap(px(9.))
             .text_size(px(13.))
-            .child(div().text_size(px(17.)).child(if new { "添加格式" } else { "添加菜单" }));
+            .child(div().text_size(px(17.)).child(if new { t!("添加格式") } else { t!("添加菜单") }));
         if self.page.tree() {
             body = body.child(
                 div()
                     .flex()
                     .gap(px(6.))
                     .child(
-                        self.button("manual", "手动添加")
+                        self.button("manual", t!("手动添加"))
                             .when(f.picker.is_none(), |el| el.text_color(self.theme.accent))
                             .on_click(cx.listener(|v, _, w, cx| {
                                 if let Some(f) = &mut v.form {
@@ -736,7 +729,7 @@ impl AppView {
                             })),
                     )
                     .child(
-                        self.button("copy", "从母菜单复制")
+                        self.button("copy", t!("从母菜单复制"))
                             .when(f.picker.is_some(), |el| el.text_color(self.theme.accent))
                             .on_click(cx.listener(|v, _, w, cx| v.start_copy(w, cx))),
                     ),
@@ -747,9 +740,9 @@ impl AppView {
         }
         if new || self.page.tree() || self.page == Page::Root {
             let (labels, selected) = if new {
-                (["空白文件", "使用模板文件"], f.template)
+                ([t!("空白文件"), t!("使用模板文件")], f.template)
             } else {
-                (["单级命令", "多级菜单"], f.multi)
+                ([t!("单级命令"), t!("多级菜单")], f.multi)
             };
             let mut options = div().flex().gap(px(6.));
             for (option, label) in [false, true].into_iter().zip(labels) {
@@ -769,15 +762,15 @@ impl AppView {
         }
         if self.page.tree() || self.page == Page::Root {
             if self.page == Page::Root {
-                body = body.child(self.detail("添加位置", sub::destination(&self.subject)))
+                body = body.child(self.detail(t!("添加位置"), sub::destination(&self.subject)))
             }
             if !f.multi {
                 body = body.child(match self.subject.scene {
-                    Scene::Folder | Scene::Drive | Scene::Library => "自动附加目录参数 \"%V\"",
+                    Scene::Folder | Scene::Drive | Scene::Library => t!("自动附加目录参数 \"%V\""),
                     Scene::File | Scene::LnkFile | Scene::ExeFile | Scene::UnknownType => {
-                        "自动附加文件参数 \"%1\""
+                        t!("自动附加文件参数 \"%1\"")
                     }
-                    _ => "按填写的参数执行",
+                    _ => t!("按填写的参数执行"),
                 })
             }
         }
@@ -795,7 +788,7 @@ impl AppView {
                         })),
                 )
             }
-            body = body.child("分组").child(groups)
+            body = body.child(t!("分组")).child(groups)
         }
         for (i, input) in f.fields.iter().enumerate() {
             if new && (i > 1 || i == 1 && !f.template)
@@ -806,9 +799,9 @@ impl AppView {
             }
             let field = input.clone();
             let label = if new {
-                ["扩展名（如 .docx）", "本地模板（同格式，最多 1 MiB）"][i]
+                [t!("扩展名（如 .docx）"), t!("本地模板（同格式，最多 1 MiB）")][i]
             } else {
-                ["名称", "程序", "参数", "图标"][i]
+                [t!("名称"), t!("程序"), t!("参数"), t!("图标")][i]
             };
             body =
                 body.child(label).child(
@@ -831,7 +824,7 @@ impl AppView {
                                 .child(input.clone()),
                         )
                         .when(i == 1 || i == 3, |el| {
-                            el.child(self.button(format!("pick-{i}"), "选择").on_click(
+                            el.child(self.button(format!("pick-{i}"), t!("选择")).on_click(
                                 cx.listener(move |v, _, w, cx| v.browse(field.clone(), i == 3, w, cx)),
                             ))
                         }),
@@ -841,11 +834,11 @@ impl AppView {
             div()
                 .flex()
                 .gap(px(8.))
-                .child(self.button("cancel-add", "取消").on_click(cx.listener(|v, _, _, cx| {
+                .child(self.button("cancel-add", t!("取消")).on_click(cx.listener(|v, _, _, cx| {
                     v.form = None;
                     cx.notify()
                 })))
-                .child(self.primary_button("submit-add", "添加").on_click(cx.listener(
+                .child(self.primary_button("submit-add", t!("添加")).on_click(cx.listener(
                     move |v, _, _, cx| {
                         let Some(f) = &v.form else { return };
                         let [name, mut program, args, icon] =
@@ -854,7 +847,7 @@ impl AppView {
                             program.clear()
                         }
                         if new && f.template && program.is_empty() {
-                            v.notify_user("请选择模板文件", true, cx);
+                            v.notify_user(t!("请选择模板文件"), true, cx);
                             return;
                         }
                         let d = Draft {
@@ -877,7 +870,7 @@ impl AppView {
         self.row(format!("sub-system-{i}"), self.selected.as_ref() == Some(&id))
             .child(div().flex_shrink_0().size(px(18.)))
             .child(self.row_text(text.to_string()).text_color(self.theme.fg_muted))
-            .child(div().text_size(px(12.)).text_color(self.theme.fg_muted).child("系统项"))
+            .child(div().text_size(px(12.)).text_color(self.theme.fg_muted).child(t!("系统项")))
             .on_click(cx.listener(move |v, _, _, cx| v.select(id.clone(), cx)))
     }
     /// 右键拖拽扩展和 GUID 锁条目的详情
@@ -885,12 +878,12 @@ impl AppView {
         let muted = self.theme.fg_muted;
         let blocked = self.page == Page::Blocked;
         let status = match (&it.kind, blocked) {
-            (Kind::Packaged { .. }, true) => "Win11 新式菜单，已禁用",
-            (Kind::Shell, true) => "屏蔽列表里的值不是有效的 GUID",
-            (_, true) => "已锁定，所有地方都不会加载",
-            (_, false) if !it.enabled => "已禁用，右键拖拽时不会显示",
-            (Kind::ShellEx { guid: g }, false) if menu::is_blocked(g) => "已启用，但被 GUID 锁屏蔽",
-            _ => "已启用",
+            (Kind::Packaged { .. }, true) => t!("Win11 新式菜单，已禁用"),
+            (Kind::Shell, true) => t!("屏蔽列表里的值不是有效的 GUID"),
+            (_, true) => t!("已锁定，所有地方都不会加载"),
+            (_, false) if !it.enabled => t!("已禁用，右键拖拽时不会显示"),
+            (Kind::ShellEx { guid: g }, false) if menu::is_blocked(g) => t!("已启用，但被 GUID 锁屏蔽"),
+            _ => t!("已启用"),
         };
         let mut body = div()
             .flex()
@@ -907,45 +900,45 @@ impl AppView {
                 ),
             );
         if !blocked {
-            let source = rules::drag_source(it).unwrap_or("未知");
+            let source = rules::drag_source(it).unwrap_or(t!("未知"));
             return body
-                .child(self.detail("登记位置", source.into()))
+                .child(self.detail(t!("登记位置"), source.into()))
                 .child(div().text_size(px(12.)).text_color(muted).child(
-                    "菜单里显示的文字由扩展自己决定，这里的名称来自 GUID 字典，可能与实际不同。",
+                    t!("菜单里显示的文字由扩展自己决定，这里的名称来自 GUID 字典，可能与实际不同。"),
                 ))
-                .when_some(it.file.clone(), |el, f| el.child(self.detail("文件", f)))
-                .child(self.detail("注册表位置", it.path.clone()))
+                .when_some(it.file.clone(), |el, f| el.child(self.detail(t!("文件"), f)))
+                .child(self.detail(t!("注册表位置"), it.path.clone()))
                 .child(self.render_actions(it, cx));
         }
         let places = rules::blocked_places(&it.id);
         body = body
             .child(self.detail("GUID", it.id.clone()))
-            .child(self.detail("登记位置", if places.is_empty() { "无".into() } else { places.join("、") }))
-            .when_some(it.file.clone(), |el, f| el.child(self.detail("文件", f)));
+            .child(self.detail(t!("登记位置"), if places.is_empty() { t!("无").into() } else { places.join(t!("、")) }))
+            .when_some(it.file.clone(), |el, f| el.child(self.detail(t!("文件"), f)));
         if matches!(it.kind, Kind::Packaged { .. }) {
             body = body.child(div().text_size(px(12.)).text_color(muted).child(
-                "在常用场景里关闭新式菜单的开关时，程序会把它写到这里。解除锁定就等于重新打开它。",
+                t!("在常用场景里关闭新式菜单的开关时，程序会把它写到这里。解除锁定就等于重新打开它。"),
             ));
         }
         let mut row = div().flex().flex_wrap().gap(px(6.));
         if let Some(file) = it.file.clone() {
-            row = row.child(self.button("rule-file", "文件位置").on_click(move |_, _, _| win32::open_location(&file)));
+            row = row.child(self.button("rule-file", t!("文件位置")).on_click(move |_, _, _| win32::open_location(&file)));
         }
         if !it.path.is_empty() {
             let path = it.path.clone();
-            row = row.child(self.button("rule-regedit", "注册表位置").on_click(cx.listener(move |v, _, _, cx| {
+            row = row.child(self.button("rule-regedit", t!("注册表位置")).on_click(cx.listener(move |v, _, _, cx| {
                 if let Err(e) = win32::open_regedit(&path) {
                     v.notify_user(describe(&e), true, cx);
                 }
             })));
         }
         let value = it.id.clone();
-        row = row.child(self.button("rule-copy", "复制 GUID").on_click(cx.listener(move |v, _, _, cx| {
+        row = row.child(self.button("rule-copy", t!("复制 GUID")).on_click(cx.listener(move |v, _, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
-            v.notify_user(format!("已复制 {value}"), false, cx);
+            v.notify_user(t!("已复制 {}", value), false, cx);
         })));
         let (target, value) = (it.clone(), it.id.clone());
-        row = row.child(self.primary_button("rule-unblock", "解除锁定").on_click(
+        row = row.child(self.primary_button("rule-unblock", t!("解除锁定")).on_click(
             cx.listener(move |v, _, _, cx| v.request(target.clone(), Action::Unblock(value.clone()), cx)),
         ));
         body.child(row)
@@ -958,11 +951,11 @@ impl AppView {
             .flex_col()
             .gap(px(9.))
             .text_size(px(13.))
-            .child(div().text_size(px(17.)).child(if drag { "添加右键拖拽扩展" } else { "锁定 GUID" }))
+            .child(div().text_size(px(17.)).child(if drag { t!("添加右键拖拽扩展") } else { t!("锁定 GUID") }))
             .child(div().text_size(px(12.)).text_color(self.theme.fg_muted).child(if drag {
-                "填写扩展的 GUID，可以在真实菜单里选中扩展后点“复制 GUID”得到。"
+                t!("填写扩展的 GUID，可以在真实菜单里选中扩展后点“复制 GUID”得到。")
             } else {
-                "锁定后，资源管理器在任何地方都不再加载这个扩展，重启资源管理器后生效。"
+                t!("锁定后，资源管理器在任何地方都不再加载这个扩展，重启资源管理器后生效。")
             }));
         if drag {
             let mut groups = div().flex().flex_wrap().gap(px(4.));
@@ -978,7 +971,7 @@ impl AppView {
                         })),
                 )
             }
-            body = body.child("登记位置").child(groups);
+            body = body.child(t!("登记位置")).child(groups);
         }
         body.child("GUID")
             .child(
@@ -997,11 +990,11 @@ impl AppView {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(self.button("cancel-add", "取消").on_click(cx.listener(|v, _, _, cx| {
+                    .child(self.button("cancel-add", t!("取消")).on_click(cx.listener(|v, _, _, cx| {
                         v.form = None;
                         cx.notify()
                     })))
-                    .child(self.primary_button("submit-add", if drag { "添加" } else { "锁定" }).on_click(
+                    .child(self.primary_button("submit-add", if drag { t!("添加") } else { t!("锁定") }).on_click(
                         cx.listener(|v, _, _, cx| {
                             let Some(f) = &v.form else { return };
                             let d = Draft {

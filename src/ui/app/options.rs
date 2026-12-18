@@ -62,7 +62,7 @@ impl AppView {
             Control::Number { min, max, .. } => match text.parse::<i64>() {
                 Ok(n) => Value::Number(n),
                 Err(_) => {
-                    self.notify_user(format!("请输入 {min} 到 {max} 之间的整数"), true, cx);
+                    self.notify_user(t!("请输入 {} 到 {} 之间的整数", min, max), true, cx);
                     return;
                 }
             },
@@ -87,7 +87,7 @@ impl AppView {
         for (i, opt) in group.options.iter().enumerate() {
             let mut desc: Vec<String> = opt.tip.iter().cloned().collect();
             if opt.restart {
-                desc.push("重启资源管理器后生效".into());
+                desc.push(t!("重启资源管理器后生效").into());
             }
             let row = div()
                 .flex()
@@ -102,13 +102,13 @@ impl AppView {
                         .min_w(px(0.))
                         .child(div().text_size(px(if wide { 14. } else { 13. })).child(opt.text.clone()))
                         .children((!desc.is_empty()).then(|| {
-                            div().text_size(px(12.)).text_color(t.fg_muted).child(desc.join("；"))
+                            div().text_size(px(12.)).text_color(t.fg_muted).child(desc.join(t!("；")))
                         })),
                 )
                 .child(self.rule_control(opt, cx));
             list = list.child(row);
         }
-        let title = if wide { group.title.clone() } else { format!("{} 的详细设置", group.title) };
+        let title = if wide { group.title.clone() } else { t!("{} 的详细设置", group.title) };
         div()
             .w_full()
             .flex()
@@ -148,10 +148,10 @@ impl AppView {
                         .child(edit.input.clone()),
                 )
                 .child(
-                    self.primary_button("rule-save", "保存")
+                    self.primary_button("rule-save", t!("保存"))
                         .on_click(cx.listener(move |v, _, _, cx| v.submit_rule_edit(opt, cx))),
                 )
-                .child(self.button("rule-cancel", "取消").on_click(cx.listener(|v, _, _, cx| {
+                .child(self.button("rule-cancel", t!("取消")).on_click(cx.listener(|v, _, _, cx| {
                     v.rule_edit = None;
                     cx.notify()
                 })))
@@ -170,12 +170,12 @@ impl AppView {
                 let label = match value {
                     Some(Value::Number(n)) => n.to_string(),
                     Some(Value::Text(t)) if !t.is_empty() => t.clone(),
-                    _ => "未设置".into(),
+                    _ => t!("未设置").into(),
                 };
                 // 数字项标出系统默认值，方便改回去
                 let label = match control {
                     Control::Number { default, .. } if Some(&Value::Number(default)) != value => {
-                        format!("{label}（默认 {default}）")
+                        t!("{}（默认 {}）", label, default)
                     }
                     _ => label,
                 };

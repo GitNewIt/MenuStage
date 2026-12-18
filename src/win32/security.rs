@@ -68,7 +68,7 @@ fn enable_take_ownership() -> io::Result<()> {
 /// 接管注册表项及其子项：所有者改为管理员组，并追加管理员组完全控制，保留原有权限规则
 pub fn take_registry_ownership(path: &str) -> io::Result<()> {
     if !is_elevated() {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "需要管理员权限"));
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, t!("需要管理员权限")));
     }
     enable_take_ownership()?;
     take_recursive(path)

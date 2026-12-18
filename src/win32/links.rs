@@ -68,7 +68,7 @@ pub fn new_group() -> io::Result<PathBuf> {
     let dir = (1..100)
         .map(|i| root.join(format!("Group{i}")))
         .find(|p| !p.exists())
-        .ok_or(io::Error::other("分组数量过多"))?;
+        .ok_or(io::Error::other(t!("分组数量过多")))?;
     init_group(&dir)?;
     Ok(dir)
 }
@@ -97,7 +97,7 @@ pub fn reset_group(dir: &Path) -> io::Result<()> {
     let source = expand_env(r"%SystemDrive%\Users\Default\AppData\Local\Microsoft\Windows\WinX");
     let source = Path::new(&source).join(dir.file_name().unwrap());
     if !source.is_dir() {
-        return Err(io::Error::other("这是自己新建的分组，系统没有对应的默认内容"));
+        return Err(io::Error::other(t!("这是自己新建的分组，系统没有对应的默认内容")));
     }
     replace_group(dir, &source)
 }
@@ -120,7 +120,7 @@ pub fn numbered(group: &Path, name: &str) -> io::Result<PathBuf> {
         .max()
         .unwrap_or(0);
     if max >= 99 {
-        return Err(io::Error::other("分组的两位排序编号已用完"));
+        return Err(io::Error::other(t!("分组的两位排序编号已用完")));
     }
     Ok(group.join(format!("{:02} - {name}", max + 1)))
 }
@@ -371,12 +371,12 @@ pub fn swap(a: &Path, b: &Path) -> io::Result<PathBuf> {
         p.file_name()
             .and_then(|n| n.to_str())
             .and_then(|n| n.split_once(" - "))
-            .ok_or(io::Error::other("快捷方式缺少排序编号"))
+            .ok_or(io::Error::other(t!("快捷方式缺少排序编号")))
     }
     let (x, m) = parts(a)?;
     let (y, n) = parts(b)?;
     if x == y {
-        return Err(io::Error::other("排序编号重复"));
+        return Err(io::Error::other(t!("排序编号重复")));
     }
     let dest = a.with_file_name(format!("{y} - {m}"));
     let other = b.with_file_name(format!("{x} - {n}"));

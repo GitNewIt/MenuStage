@@ -31,6 +31,8 @@ pub struct Config {
     pub update_checked: String,
     /// 用户选择忽略的版本，自动检查时不再提示
     pub skip_version: String,
+    /// 界面语言代码，如 en-US；空为跟随系统
+    pub language: String,
 }
 
 impl Default for Config {
@@ -43,6 +45,7 @@ impl Default for Config {
             auto_update: true,
             update_checked: String::new(),
             skip_version: String::new(),
+            language: String::new(),
         }
     }
 }

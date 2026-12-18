@@ -1,0 +1,1428 @@
+# MenuStage 英文翻译 / English translation for MenuStage
+# msgid 为程序里的中文原文，msgstr 为译文。参数 {} 的个数要和原文一致，可以写成 {0}、{1} 调整顺序。
+# msgid is the original Chinese text, msgstr is the translation. Keep the same number of {} placeholders; use {0}, {1} to reorder.
+
+msgid "@language"
+msgstr "English"
+
+msgid "未命名"
+msgstr "Untitled"
+
+msgid "发送到"
+msgstr "Send to"
+
+msgid "扩展菜单"
+msgstr "Extension menu"
+
+msgid "新建"
+msgstr "New"
+
+msgid "打开方式"
+msgstr "Open with"
+
+msgid "命令菜单"
+msgstr "Command menu"
+
+msgid "还原失败，系统拒绝写入或备份文件已损坏"
+msgstr "Restore failed: the system refused to write, or the backup file is damaged"
+
+msgid "原来的位置已有同名菜单，请先删除或移走它"
+msgstr "A menu with the same name already exists in the original location. Delete or move it first"
+
+msgid "备份信息已损坏"
+msgstr "The backup information is damaged"
+
+msgid "不是备份目录中的文件"
+msgstr "Not a file in the backup folder"
+
+msgid "备份导出失败，已停止操作"
+msgstr "Backup export failed. The operation was stopped"
+
+msgid "文件资源管理器"
+msgstr "File Explorer"
+
+msgid "任务栏"
+msgstr "Taskbar"
+
+msgid "开始菜单"
+msgstr "Start menu"
+
+msgid "软件设置"
+msgstr "Software settings"
+
+msgid "无效的数字：{}"
+msgstr "Invalid number: {}"
+
+msgid "无效的二进制值：{}"
+msgstr "Invalid binary value: {}"
+
+msgid "请输入 {} 到 {} 之间的数字"
+msgstr "Enter a number from {} to {}"
+
+msgid "选项类型不符"
+msgstr "Option type mismatch"
+
+msgid "规则为空"
+msgstr "No rules"
+
+msgid "按住 Shift 才显示"
+msgstr "Show only when Shift is held"
+
+msgid "仅在资源管理器窗口显示"
+msgstr "Show only in File Explorer windows"
+
+msgid "不使用所处目录信息"
+msgstr "Don't use the current folder"
+
+msgid "从不作为双击默认命令"
+msgstr "Never use as the double-click default"
+
+msgid "禁用时灰显而不隐藏"
+msgstr "Gray out instead of hiding when disabled"
+
+msgid "命令菜单（多级）"
+msgstr "Command menu (cascading)"
+
+msgid "程序扩展菜单"
+msgstr "Shell extension menu"
+
+msgid "Win11 新式菜单"
+msgstr "Windows 11 modern menu"
+
+msgid "系统内置菜单"
+msgstr "Built-in system menu"
+
+msgid "自定义文件夹(F)..."
+msgstr "Customize this folder..."
+
+msgid "映射与断开网络驱动器"
+msgstr "Map and disconnect network drive"
+
+msgid "菜单名称不能为空"
+msgstr "The menu name can't be empty"
+
+msgid "菜单名称太长，需要少于 80 个字符"
+msgstr "The menu name is too long. It must be shorter than 80 characters"
+
+msgid "菜单命令不能为空"
+msgstr "The menu command can't be empty"
+
+msgid "菜单项已不存在"
+msgstr "The menu item no longer exists"
+
+msgid "该菜单不支持删除，可以改为禁用"
+msgstr "This menu can't be deleted. You can disable it instead"
+
+msgid "文件"
+msgstr "File"
+
+msgid "复制内容到剪贴板"
+msgstr "Copy contents to clipboard"
+
+msgid "不打开文件，直接复制文本文件的内容"
+msgstr "Copy the contents of a text file without opening it"
+
+msgid "获取哈希值"
+msgstr "Get hash"
+
+msgid "计算 MD5、SHA1、SHA256、SHA384 和 SHA512"
+msgstr "Calculate MD5, SHA1, SHA256, SHA384 and SHA512"
+
+msgid "管理员取得所有权限"
+msgstr "Take ownership as administrator"
+
+msgid "解决文件因权限不足而无法修改或删除的问题"
+msgstr "Fixes files that can't be changed or deleted due to permissions"
+
+msgid "文件夹"
+msgstr "Folder"
+
+msgid "包括文件夹里的全部内容，执行前会再次确认"
+msgstr "Includes everything in the folder. You'll be asked to confirm first"
+
+msgid "文件和文件夹"
+msgstr "Files and folders"
+
+msgid "复制路径（不带引号）"
+msgstr "Copy path (without quotes)"
+
+msgid "系统自带功能，路径带引号，不用按住 Shift 就能显示"
+msgstr "Built-in Windows feature. The path is quoted. Shows without holding Shift"
+
+msgid "创建桌面快捷方式"
+msgstr "Create desktop shortcut"
+
+msgid "隐藏属性"
+msgstr "Hidden attribute"
+
+msgid "把选中的文件或文件夹设为显示、隐藏或系统隐藏"
+msgstr "Set the selected files or folders to visible, hidden or system hidden"
+
+msgid "显示"
+msgstr "Visible"
+
+msgid "隐藏"
+msgstr "Hidden"
+
+msgid "系统隐藏"
+msgstr "System hidden"
+
+msgid "不经过回收站，删除前系统会询问"
+msgstr "Skips the Recycle Bin. Windows asks before deleting"
+
+msgid "目录背景"
+msgstr "Folder background"
+
+msgid "在终端中打开"
+msgstr "Open in Terminal"
+
+msgid "在当前文件夹打开 Windows 终端"
+msgstr "Open Windows Terminal in the current folder"
+
+msgid "显示或隐藏文件"
+msgstr "Show or hide files"
+
+msgid "切换是否显示扩展名、隐藏文件和系统隐藏文件"
+msgstr "Toggle file extensions, hidden files and protected system files"
+
+msgid "显示/隐藏 扩展名"
+msgstr "Show/hide file extensions"
+
+msgid "显示/隐藏 隐藏文件"
+msgstr "Show/hide hidden files"
+
+msgid "显示/隐藏 系统隐藏文件"
+msgstr "Show/hide protected system files"
+
+msgid "资源管理器 UWP"
+msgstr "File Explorer (UWP)"
+
+msgid "桌面背景"
+msgstr "Desktop background"
+
+msgid "重启资源管理器"
+msgstr "Restart File Explorer"
+
+msgid "截屏到剪贴板"
+msgstr "Screenshot to clipboard"
+
+msgid "与 Win+Shift+S 相同，截完可以直接粘贴"
+msgstr "Same as Win+Shift+S. Paste right after capturing"
+
+msgid "截图工具"
+msgstr "Snipping Tool"
+
+msgid "屏幕键盘"
+msgstr "On-Screen Keyboard"
+
+msgid "颜色模式"
+msgstr "Color mode"
+
+msgid "切换应用的浅色和深色"
+msgstr "Switch apps between light and dark"
+
+msgid "浅色应用"
+msgstr "Light apps"
+
+msgid "深色应用"
+msgstr "Dark apps"
+
+msgid "电源计划"
+msgstr "Power plan"
+
+msgid "部分电脑只有“平衡”一种"
+msgstr "Some PCs only have \"Balanced\""
+
+msgid "节能"
+msgstr "Power saver"
+
+msgid "平衡"
+msgstr "Balanced"
+
+msgid "高性能"
+msgstr "High performance"
+
+msgid "滑动关机"
+msgstr "Slide to shut down"
+
+msgid "从屏幕顶部滑下确认后才会关机"
+msgstr "Shuts down only after you slide down from the top of the screen"
+
+msgid "壁纸位置"
+msgstr "Wallpaper location"
+
+msgid "在文件夹中找到当前的桌面壁纸"
+msgstr "Find the current desktop wallpaper in File Explorer"
+
+msgid "桌面图标设置"
+msgstr "Desktop icon settings"
+
+msgid "屏幕保护设置"
+msgstr "Screen saver settings"
+
+msgid "多开注册表编辑器"
+msgstr "Open another Registry Editor"
+
+msgid "网页搜索"
+msgstr "Web search"
+
+msgid "磁盘分区"
+msgstr "Drive"
+
+msgid "显示/隐藏 盘符"
+msgstr "Show/hide drive letters"
+
+msgid "显示/隐藏 容量条"
+msgstr "Show/hide drive usage bars"
+
+msgid "“此电脑”里磁盘下方的容量条，需要管理员权限"
+msgstr "The usage bar under drives in \"This PC\". Requires administrator rights"
+
+msgid "此电脑"
+msgstr "This PC"
+
+msgid "系统信息"
+msgstr "System Information"
+
+msgid "用户账户控制设置"
+msgstr "User Account Control settings"
+
+msgid "组策略编辑器"
+msgstr "Group Policy Editor"
+
+msgid "编辑 Hosts"
+msgstr "Edit hosts"
+
+msgid "刷新 DNS 缓存"
+msgstr "Flush DNS cache"
+
+msgid "电池使用报告"
+msgstr "Battery report"
+
+msgid "只有带电池的电脑能生成"
+msgstr "Only PCs with a battery can generate it"
+
+msgid "不支持的注册表根键：{}"
+msgstr "Unsupported registry root: {}"
+
+msgid "拒绝删除顶层注册表项"
+msgstr "Refused to delete a top-level registry key"
+
+msgid "已有同名项目，请刷新列表"
+msgstr "An item with the same name already exists. Refresh the list"
+
+msgid "所有对象"
+msgstr "All objects"
+
+msgid "目录"
+msgstr "Directory"
+
+msgid "复制到当前位置"
+msgstr "Copy here"
+
+msgid "移动到当前位置"
+msgstr "Move here"
+
+msgid "在当前位置创建快捷方式"
+msgstr "Create shortcuts here"
+
+msgid "{}（无）"
+msgstr "{} (none)"
+
+msgid "取消"
+msgstr "Cancel"
+
+msgid "GUID 格式不对，应形如 {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}"
+msgstr "Invalid GUID. It should look like {xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}"
+
+msgid "请选择登记位置"
+msgstr "Choose where to register it"
+
+msgid "该位置已经有这个扩展了"
+msgstr "This extension is already registered there"
+
+msgid "未知扩展"
+msgstr "Unknown extension"
+
+msgid "GUID 格式错误"
+msgstr "Invalid GUID"
+
+msgid "本机"
+msgstr "This computer"
+
+msgid "当前用户"
+msgstr "Current user"
+
+msgid "这是快捷方式的“打开”功能，锁定后所有快捷方式都会打不开"
+msgstr "This is the \"Open\" handler for shortcuts. Blocking it would make every shortcut stop working"
+
+msgid "这个 GUID 已经锁定了"
+msgstr "This GUID is already blocked"
+
+msgid "常用场景"
+msgstr "Common"
+
+msgid "文件类型"
+msgstr "File types"
+
+msgid "子菜单"
+msgstr "Submenus"
+
+msgid "程序设置"
+msgstr "Settings"
+
+msgid "回收站"
+msgstr "Recycle Bin"
+
+msgid "库"
+msgstr "Library"
+
+msgid "快捷方式"
+msgstr "Shortcut"
+
+msgid "UWP 应用"
+msgstr "UWP app"
+
+msgid "exe 程序"
+msgstr "exe program"
+
+msgid "未知格式"
+msgstr "Unknown type"
+
+msgid "右键“{}”"
+msgstr "Right-click \"{}\""
+
+msgid "右键 {} 文件"
+msgstr "Right-click a {} file"
+
+msgid "右键文件"
+msgstr "Right-click a file"
+
+msgid "右键文件夹"
+msgstr "Right-click a folder"
+
+msgid "右键文件夹空白处"
+msgstr "Right-click an empty area in a folder"
+
+msgid "右键桌面空白处"
+msgstr "Right-click an empty area on the desktop"
+
+msgid "右键磁盘"
+msgstr "Right-click a drive"
+
+msgid "右键“此电脑”"
+msgstr "Right-click \"This PC\""
+
+msgid "右键“回收站”"
+msgstr "Right-click \"Recycle Bin\""
+
+msgid "右键库"
+msgstr "Right-click a library"
+
+msgid "右键快捷方式"
+msgstr "Right-click a shortcut"
+
+msgid "右键应用商店程序"
+msgstr "Right-click a Store app"
+
+msgid "右键 exe 程序"
+msgstr "Right-click an exe program"
+
+msgid "右键没有关联程序的文件"
+msgstr "Right-click a file with no associated program"
+
+msgid "所选的文件或文件夹已不存在"
+msgstr "The selected file or folder no longer exists"
+
+msgid "这台电脑没有启用库"
+msgstr "Libraries aren't enabled on this PC"
+
+msgid "没有找到可作示例的快捷方式"
+msgstr "No shortcut found to use as a sample"
+
+msgid "示例{}"
+msgstr "Sample{}"
+
+msgid "示例文件夹"
+msgstr "Sample folder"
+
+msgid "已禁用"
+msgstr "Disabled"
+
+msgid "已全局锁定"
+msgstr "Blocked by GUID"
+
+msgid "需按住 Shift"
+msgstr "Needs Shift"
+
+msgid "已有同名项"
+msgstr "Overridden"
+
+msgid "仅文件夹窗口"
+msgstr "Folder windows only"
+
+msgid "经典菜单中没有"
+msgstr "Not in classic menu"
+
+msgid "条件不符"
+msgstr "Not applicable"
+
+msgid "锁定新建菜单"
+msgstr "Lock the New menu"
+
+msgid "显示可移动磁盘"
+msgstr "Show removable drives"
+
+msgid "快速构建子菜单"
+msgstr "Build the submenu in advance"
+
+msgid "防止系统或其他软件改变顺序。锁定期间，新装的软件也加不进来"
+msgstr "Stops Windows and other software from changing the order. While locked, newly installed software can't add items either"
+
+msgid "插入 U 盘等可移动磁盘时，在这里列出它的分区"
+msgstr "List the partitions of USB drives and other removable drives here"
+
+msgid "关闭后右键菜单弹出更快，但展开“发送到”会变慢"
+msgstr "When off, the context menu opens faster, but expanding \"Send to\" is slower"
+
+msgid "右键拖拽"
+msgstr "Right-drag"
+
+msgid "GUID 锁"
+msgstr "GUID block"
+
+msgid "失效引用 · {}"
+msgstr "Broken reference · {}"
+
+msgid "──────── 分隔线 ────────"
+msgstr "──────── Separator ────────"
+
+msgid "程序路径缺少右引号"
+msgstr "The program path is missing a closing quote"
+
+msgid "找不到该程序，请填写完整路径，含空格时用双引号括起来"
+msgstr "Program not found. Enter the full path, in double quotes if it contains spaces"
+
+msgid "请输入有效扩展名"
+msgstr "Enter a valid file extension"
+
+msgid "请先为扩展名关联程序并设置类型名"
+msgstr "Associate the extension with a program and set its type name first"
+
+msgid "该格式已禁用，请直接打开开关"
+msgstr "This format is disabled. Turn its switch on instead"
+
+msgid "请选择相同扩展名的本地模板"
+msgstr "Choose a local template with the same extension"
+
+msgid "本程序支持的模板大小上限为 1 MiB"
+msgstr "Templates can be at most 1 MiB"
+
+msgid "名称含文件名不允许的字符"
+msgstr "The name contains characters not allowed in file names"
+
+msgid "请选择有效的 Win+X 分组"
+msgstr "Choose a valid Win+X group"
+
+msgid "请填写名称或扩展名"
+msgstr "Enter a name or extension"
+
+msgid "请选择存在的程序文件"
+msgstr "Choose an existing program file"
+
+msgid "打开方式需要选择 exe 程序"
+msgstr "Open with requires an exe program"
+
+msgid "此程序已有打开命令，请直接编辑"
+msgstr "This program already has an open command. Edit it instead"
+
+msgid "菜单名称需要少于 80 个字符"
+msgstr "The menu name must be shorter than 80 characters"
+
+msgid "当前菜单没有可复制的母菜单"
+msgstr "This menu has no parent menu to copy from"
+
+msgid "只能复制到多级菜单"
+msgstr "You can only copy into a cascading menu"
+
+msgid "不能复制到自身目录内"
+msgstr "Can't copy into itself"
+
+msgid "请选择有效的上一级菜单"
+msgstr "Choose a valid parent menu"
+
+msgid "目标菜单已变化，请返回上一级重新进入"
+msgstr "The target menu has changed. Go back and open it again"
+
+msgid "请先选择菜单"
+msgstr "Select menus first"
+
+msgid "母菜单已变化，请重新选择"
+msgstr "The parent menu has changed. Select again"
+
+msgid "{} 已复制，但禁用失败：{}"
+msgstr "{} was copied, but disabling it failed: {}"
+
+msgid "{}：{}"
+msgstr "{}: {}"
+
+msgid "；"
+msgstr "; "
+
+msgid "已复制 {}/{} 项"
+msgstr "Copied {}/{} items"
+
+msgid "。{}"
+msgstr ". {}"
+
+msgid "选项已不存在"
+msgstr "The option no longer exists"
+
+msgid "名称不能为空"
+msgstr "The name can't be empty"
+
+msgid "引用已改变，请刷新"
+msgstr "The reference has changed. Refresh the list"
+
+msgid "多级菜单引用"
+msgstr "Cascading menu reference"
+
+msgid "列表已改变"
+msgstr "The list has changed"
+
+msgid "不能跨分隔线移动"
+msgstr "Can't move across a separator"
+
+msgid "该项位置固定"
+msgstr "This item has a fixed position"
+
+msgid "不支持排序"
+msgstr "Sorting isn't supported"
+
+msgid "仅支持移除文件，文件夹请使用隐藏开关"
+msgstr "Only files can be removed. Use the switch to hide folders"
+
+msgid "该文件操作不受支持"
+msgstr "This file operation isn't supported"
+
+msgid "文件关联已失效"
+msgstr "The file association is no longer valid"
+
+msgid "命令不能为空"
+msgstr "The command can't be empty"
+
+msgid "编号已用完"
+msgstr "No more numbers available"
+
+msgid "已经在边界了"
+msgstr "Already at the edge"
+
+msgid "新菜单"
+msgstr "New menu"
+
+msgid "当前是只读模式，不能修改"
+msgstr "Read-only mode. Changes aren't allowed"
+
+msgid "会把文件和显示名放回原来的位置。"
+msgstr "The files and display names will be put back where they were."
+
+msgid "会写回注册表。如果原来的菜单还在，它的设置会变回备份时的样子。"
+msgstr "This will be written back to the registry. If the original menu still exists, its settings will revert to the backup."
+
+msgid "还原“{}”？"
+msgstr "Restore \"{}\"?"
+
+msgid "还原"
+msgstr "Restore"
+
+msgid "删除“{}”的备份？"
+msgstr "Delete the backup of \"{}\"?"
+
+msgid "删除后不能再用它还原菜单。"
+msgstr "You won't be able to restore the menu from it afterwards."
+
+msgid "删除"
+msgstr "Delete"
+
+msgid "已还原，重启资源管理器后生效"
+msgstr "Restored. Restart File Explorer for it to take effect"
+
+msgid "已还原"
+msgstr "Restored"
+
+msgid "已删除备份"
+msgstr "Backup deleted"
+
+msgid "以下菜单由同一个程序提供，会一起受影响：{}。"
+msgstr "These menus come from the same program and will be affected together: {}."
+
+msgid "、"
+msgstr ", "
+
+msgid "成功复制后会禁用母菜单中的原项：{}。"
+msgstr "After copying, the originals in the parent menu will be disabled: {}."
+
+msgid "禁用共享命令会影响其他引用它的菜单。"
+msgstr "Disabling a shared command affects other menus that reference it."
+
+msgid "包含受保护的“打开”命令，禁用后可能无法正常打开文件或文件夹。"
+msgstr "This includes the protected \"Open\" command. Disabling it may stop files or folders from opening."
+
+msgid "复制后禁用原菜单？"
+msgstr "Disable the originals after copying?"
+
+msgid "复制并禁用"
+msgstr "Copy and disable"
+
+msgid "组里现有的 {} 项会换成系统默认的菜单。改动前会自动备份整组。"
+msgstr "The {} items in this group will be replaced with the Windows defaults. The whole group is backed up first."
+
+msgid "组里现有的 {} 项会换成系统默认的菜单。自动备份已关闭，无法还原。"
+msgstr "The {} items in this group will be replaced with the Windows defaults. Automatic backup is off, so this can't be undone."
+
+msgid "会连同组里的 {} 项一起删除。删除前会自动备份整组。"
+msgstr "This deletes the group and its {} items. The whole group is backed up first."
+
+msgid "会连同组里的 {} 项一起删除。自动备份已关闭，无法还原。"
+msgstr "This deletes the group and its {} items. Automatic backup is off, so this can't be undone."
+
+msgid "将“{}”恢复默认？"
+msgstr "Restore \"{}\" to default?"
+
+msgid "删除“{}”？"
+msgstr "Delete \"{}\"?"
+
+msgid "恢复默认"
+msgstr "Restore default"
+
+msgid "仅移除当前引用，其他菜单的共享命令会保留。"
+msgstr "Only this reference is removed. The shared command stays for other menus."
+
+msgid "将移除当前打开命令，保留程序的其他注册信息。只想隐藏请关闭开关。"
+msgstr "Removes this open command and keeps the program's other registration. To just hide it, turn the switch off."
+
+msgid "删除前会自动备份，之后可以在“程序设置”的备份列表里还原。"
+msgstr "It's backed up first. You can restore it from the backup list in Settings."
+
+msgid "自动备份已关闭，删除后无法还原。只是不想看到它的话，可以改为关闭开关。"
+msgstr "Automatic backup is off, so this can't be undone. If you just don't want to see it, turn its switch off instead."
+
+msgid "全局锁定“{}”？"
+msgstr "Block \"{}\" everywhere?"
+
+msgid "锁定后，资源管理器在任何地方都不再加载这个扩展，包括右键菜单、右键拖拽和图标叠加等，重启资源管理器后生效。可以在“子菜单 → GUID 锁”里解除。"
+msgstr "File Explorer will no longer load this extension anywhere, including context menus, right-drag menus and icon overlays. Takes effect after restarting File Explorer. You can unblock it under Submenus → GUID block."
+
+msgid "锁定"
+msgstr "Block"
+
+msgid "修改文件类型名称？"
+msgstr "Change the file type name?"
+
+msgid "资源管理器中使用相同文件关联的类型名称也会一起改变。"
+msgstr "The type name shown in File Explorer for files with the same association will change too."
+
+msgid "修改"
+msgstr "Change"
+
+msgid "修改“打开”菜单？"
+msgstr "Change the \"Open\" menu?"
+
+msgid "这是系统用来打开文件或文件夹的菜单，改动后可能无法正常打开它们。{}"
+msgstr "Windows uses this menu to open files or folders. Changing it may stop them from opening. {}"
+
+msgid "仍然修改"
+msgstr "Change anyway"
+
+msgid "同时关闭多个菜单？"
+msgstr "Turn off several menus at once?"
+
+msgid "全部关闭"
+msgstr "Turn all off"
+
+msgid "已删除"
+msgstr "Deleted"
+
+msgid "已添加"
+msgstr "Added"
+
+msgid "已恢复默认"
+msgstr "Restored to default"
+
+msgid "已锁定，重启资源管理器后生效"
+msgstr "Blocked. Restart File Explorer for it to take effect"
+
+msgid "已解除锁定，重启资源管理器后生效"
+msgstr "Unblocked. Restart File Explorer for it to take effect"
+
+msgid "已导出到 {}"
+msgstr "Exported to {}"
+
+msgid "重启失败：{}"
+msgstr "Restart failed: {}"
+
+msgid "菜单名称"
+msgstr "Menu name"
+
+msgid "例如 \"C:\\程序\\a.exe\" \"%1\""
+msgstr "For example \"C:\\Program\\a.exe\" \"%1\""
+
+msgid "设置保存失败：{}"
+msgstr "Couldn't save settings: {}"
+
+msgid "右键菜单管理器（只读）"
+msgstr "Context Menu Manager (read-only)"
+
+msgid "右键菜单管理器"
+msgstr "Context Menu Manager"
+
+msgid "刷新"
+msgstr "Refresh"
+
+msgid "{}。下面按登记位置列出相关菜单项"
+msgstr "{}. Related menu items are listed below by where they're registered"
+
+msgid "正在读取真实菜单…"
+msgstr "Reading the real menu…"
+
+msgid "当前不显示的菜单"
+msgstr "Menus not shown right now"
+
+msgid "选择文件…"
+msgstr "Choose file…"
+
+msgid "系统项"
+msgstr "System"
+
+msgid "有改动要重启资源管理器后才生效"
+msgstr "Some changes take effect after restarting File Explorer"
+
+msgid "现在重启资源管理器？"
+msgstr "Restart File Explorer now?"
+
+msgid "桌面和任务栏会短暂消失，已打开的文件夹窗口会关闭，正在进行的文件复制会中断。"
+msgstr "The desktop and taskbar will briefly disappear, open folder windows will close, and file copies in progress will be interrupted."
+
+msgid "重启"
+msgstr "Restart"
+
+msgid "Windows 自带的菜单，没有对应的设置项，不能单独开关。"
+msgstr "A built-in Windows menu. It has no setting and can't be turned off on its own."
+
+msgid "已禁用，右键时显示为灰色"
+msgstr "Disabled. Shown grayed out when you right-click"
+
+msgid "已禁用，右键时不会显示"
+msgstr "Disabled. Not shown when you right-click"
+
+msgid "已启用，但被 GUID 锁屏蔽，右键时不会显示"
+msgstr "Enabled, but blocked by GUID. Not shown when you right-click"
+
+msgid "已启用，右键时会显示"
+msgstr "Enabled. Shown when you right-click"
+
+msgid "已启用，按住 Shift 再右键才会显示"
+msgstr "Enabled. Shown when you hold Shift and right-click"
+
+msgid "已启用，但系统优先显示了另一个同名菜单"
+msgstr "Enabled, but Windows shows another menu with the same name instead"
+
+msgid "已启用，只在文件夹窗口中显示"
+msgstr "Enabled. Shown only in folder windows"
+
+msgid "已启用，经典菜单中没有，可能只在 Win11 新式菜单中显示"
+msgstr "Enabled. Not in the classic menu; may only appear in the Windows 11 modern menu"
+
+msgid "已启用，但系统判断当前对象不需要它"
+msgstr "Enabled, but Windows decided it doesn't apply here"
+
+msgid "已启用"
+msgstr "Enabled"
+
+msgid "类型"
+msgstr "Type"
+
+msgid "命令"
+msgstr "Command"
+
+msgid "注册表位置"
+msgstr "Registry location"
+
+msgid "同一个扩展还产生了：{}。开关和删除会一起影响它们。"
+msgstr "The same extension also adds: {}. Its switch and delete affect them all."
+
+msgid "修改名称"
+msgstr "Change name"
+
+msgid "修改命令"
+msgstr "Change command"
+
+msgid "保存"
+msgstr "Save"
+
+msgid "改名称"
+msgstr "Rename"
+
+msgid "改命令"
+msgstr "Edit command"
+
+msgid "改图标"
+msgstr "Change icon"
+
+msgid "清除图标"
+msgstr "Clear icon"
+
+msgid "文件位置"
+msgstr "File location"
+
+msgid "文件属性"
+msgstr "File properties"
+
+msgid "复制 GUID"
+msgstr "Copy GUID"
+
+msgid "已复制 {}"
+msgstr "Copied {}"
+
+msgid "解除全局锁定"
+msgstr "Unblock everywhere"
+
+msgid "全局锁定"
+msgstr "Block everywhere"
+
+msgid "导出备份"
+msgstr "Export backup"
+
+msgid "默认"
+msgstr "Default"
+
+msgid "置顶"
+msgstr "Top"
+
+msgid "置底"
+msgstr "Bottom"
+
+msgid "菜单位置"
+msgstr "Menu position"
+
+msgid "其他属性"
+msgstr "Other properties"
+
+msgid "跟随系统"
+msgstr "Follow system"
+
+msgid "浅色"
+msgstr "Light"
+
+msgid "深色"
+msgstr "Dark"
+
+msgid "明暗模式"
+msgstr "Theme"
+
+msgid "主题色始终跟随 Windows 个性化设置"
+msgstr "The accent color always follows your Windows personalization settings"
+
+msgid "删除前自动备份"
+msgstr "Back up before deleting"
+
+msgid "删除的菜单会出现在下方的备份列表，可以随时还原"
+msgstr "Deleted menus appear in the backup list below and can be restored any time"
+
+msgid "保护“打开”菜单"
+msgstr "Protect the \"Open\" menu"
+
+msgid "禁用或修改前先提醒，并且不允许删除"
+msgstr "Warn before disabling or changing it, and don't allow deleting it"
+
+msgid "隐藏已禁用的菜单项"
+msgstr "Hide disabled menu items"
+
+msgid "“当前不显示的菜单”中不再列出已禁用的"
+msgstr "Don't list disabled items under \"Menus not shown right now\""
+
+msgid "备份文件夹"
+msgstr "Backup folder"
+
+msgid "按日期存放备份，其中的 .reg 文件也可以双击还原"
+msgstr "Backups are stored by date. The .reg files in it can also be restored by double-clicking"
+
+msgid "打开"
+msgstr "Open"
+
+msgid "还没有备份"
+msgstr "No backups yet"
+
+msgid "{}　{}"
+msgstr "{}  {}"
+
+msgid "备份"
+msgstr "Backups"
+
+msgid "只显示最近 {} 条，更早的请在备份文件夹里查看"
+msgstr "Only the latest {} are shown. Find older ones in the backup folder"
+
+msgid "没有权限修改这个菜单，它可能受安全软件保护"
+msgstr "No permission to change this menu. It may be protected by security software"
+
+msgid "这个菜单已经不存在了，列表已刷新"
+msgstr "This menu no longer exists. The list has been refreshed"
+
+msgid "请输入 {} 到 {} 之间的整数"
+msgstr "Enter a whole number from {} to {}"
+
+msgid "重启资源管理器后生效"
+msgstr "Takes effect after restarting File Explorer"
+
+msgid "{} 的详细设置"
+msgstr "{} settings"
+
+msgid "未设置"
+msgstr "Not set"
+
+msgid "{}（默认 {}）"
+msgstr "{} (default {})"
+
+msgid "← 返回"
+msgstr "← Back"
+
+msgid "{}时看到的菜单{}"
+msgstr "{}: what you see{}"
+
+msgid "（正在更新…）"
+msgstr " (updating…)"
+
+msgid "换回示例"
+msgstr "Back to sample"
+
+msgid "按住右键拖动文件，松手时看到的菜单"
+msgstr "What you see after dragging files with the right mouse button"
+
+msgid "已锁定的扩展，资源管理器在任何地方都不会加载"
+msgstr "Blocked extensions. File Explorer won't load them anywhere"
+
+msgid "“{}”里的菜单"
+msgstr "Items in \"{}\""
+
+msgid "管理里面的菜单"
+msgstr "Manage items inside"
+
+msgid "该命令循环引用了上级菜单"
+msgstr "This command references a parent menu in a loop"
+
+msgid "系统选项"
+msgstr "System options"
+
+msgid "显示整组"
+msgstr "Show the whole group"
+
+msgid "共 {} 项"
+msgstr "{} items"
+
+msgid "删除分组"
+msgstr "Delete group"
+
+msgid "分组"
+msgstr "Group"
+
+msgid "以管理员身份运行"
+msgstr "Run as administrator"
+
+msgid "正在读取…"
+msgstr "Reading…"
+
+msgid "暂无菜单项"
+msgstr "No menu items"
+
+msgid "{}（整组已隐藏）"
+msgstr "{} (group hidden)"
+
+msgid "新式菜单"
+msgstr "Modern menu"
+
+msgid "格式错误"
+msgstr "Invalid"
+
+msgid "已锁定"
+msgstr "Blocked"
+
+msgid "扩展名"
+msgstr "Extension"
+
+msgid "此项位置固定"
+msgstr "This item has a fixed position"
+
+msgid "顺序可能被系统重置，可以在列表下方锁定。"
+msgstr "Windows may reset the order. You can lock it below the list."
+
+msgid "修改命令会影响所有引用它的菜单。删除只会移除当前引用。"
+msgstr "Changing the command affects every menu that references it. Deleting only removes this reference."
+
+msgid "上移"
+msgstr "Move up"
+
+msgid "下移"
+msgstr "Move down"
+
+msgid "+ 添加格式"
+msgstr "+ Add format"
+
+msgid "+ 添加程序"
+msgstr "+ Add program"
+
+msgid "+ 添加扩展"
+msgstr "+ Add extension"
+
+msgid "+ 添加 GUID"
+msgstr "+ Add GUID"
+
+msgid "+ 添加菜单"
+msgstr "+ Add menu"
+
+msgid "名称"
+msgstr "Name"
+
+msgid "选择模板文件"
+msgstr "Choose a template file"
+
+msgid "程序路径"
+msgstr "Program path"
+
+msgid "参数（可选）"
+msgstr "Arguments (optional)"
+
+msgid "图标路径（可选）"
+msgstr "Icon path (optional)"
+
+msgid "+ 常用菜单"
+msgstr "+ Ready-made menus"
+
+msgid "+ 新建分组"
+msgstr "+ New group"
+
+msgid "+ 分隔线"
+msgstr "+ Separator"
+
+msgid "常用菜单"
+msgstr "Ready-made menus"
+
+msgid "打开开关就加入左边的菜单，关闭则移除。"
+msgstr "Turn a switch on to add it to the menu on the left, or off to remove it."
+
+msgid "适合：{}"
+msgstr "For: {}"
+
+msgid "MenuStage 换了位置，这个菜单已失效"
+msgstr "MenuStage has moved, so this menu no longer works"
+
+msgid "修复"
+msgstr "Repair"
+
+msgid "搜索名称或命令"
+msgstr "Search name or command"
+
+msgid "{}（已禁用）"
+msgstr "{} (disabled)"
+
+msgid "正在读取母菜单…"
+msgstr "Reading parent menu…"
+
+msgid "母菜单中没有可复制的普通命令"
+msgstr "The parent menu has no plain commands to copy"
+
+msgid "没有匹配的菜单"
+msgstr "No matching menus"
+
+msgid "已选择 {} 项"
+msgstr "{} selected"
+
+msgid "☑ 复制后禁用原菜单"
+msgstr "☑ Disable originals after copying"
+
+msgid "☐ 复制后禁用原菜单"
+msgstr "☐ Disable originals after copying"
+
+msgid "复制添加"
+msgstr "Copy"
+
+msgid "添加格式"
+msgstr "Add format"
+
+msgid "添加菜单"
+msgstr "Add menu"
+
+msgid "手动添加"
+msgstr "Add manually"
+
+msgid "从母菜单复制"
+msgstr "Copy from parent menu"
+
+msgid "空白文件"
+msgstr "Empty file"
+
+msgid "使用模板文件"
+msgstr "Use a template file"
+
+msgid "单级命令"
+msgstr "Single command"
+
+msgid "多级菜单"
+msgstr "Cascading menu"
+
+msgid "添加位置"
+msgstr "Added to"
+
+msgid "自动附加目录参数 \"%V\""
+msgstr "Appends the folder argument \"%V\""
+
+msgid "自动附加文件参数 \"%1\""
+msgstr "Appends the file argument \"%1\""
+
+msgid "按填写的参数执行"
+msgstr "Runs with the arguments you enter"
+
+msgid "扩展名（如 .docx）"
+msgstr "Extension (e.g. .docx)"
+
+msgid "本地模板（同格式，最多 1 MiB）"
+msgstr "Local template (same format, up to 1 MiB)"
+
+msgid "程序"
+msgstr "Program"
+
+msgid "参数"
+msgstr "Arguments"
+
+msgid "图标"
+msgstr "Icon"
+
+msgid "选择"
+msgstr "Browse"
+
+msgid "添加"
+msgstr "Add"
+
+msgid "请选择模板文件"
+msgstr "Choose a template file"
+
+msgid "Win11 新式菜单，已禁用"
+msgstr "Windows 11 modern menu, disabled"
+
+msgid "屏蔽列表里的值不是有效的 GUID"
+msgstr "The value in the block list isn't a valid GUID"
+
+msgid "已锁定，所有地方都不会加载"
+msgstr "Blocked. Not loaded anywhere"
+
+msgid "已禁用，右键拖拽时不会显示"
+msgstr "Disabled. Not shown when right-dragging"
+
+msgid "已启用，但被 GUID 锁屏蔽"
+msgstr "Enabled, but blocked by GUID"
+
+msgid "未知"
+msgstr "Unknown"
+
+msgid "登记位置"
+msgstr "Registered in"
+
+msgid "菜单里显示的文字由扩展自己决定，这里的名称来自 GUID 字典，可能与实际不同。"
+msgstr "The extension decides the text it shows in the menu. This name comes from the GUID dictionary and may differ."
+
+msgid "无"
+msgstr "None"
+
+msgid "在常用场景里关闭新式菜单的开关时，程序会把它写到这里。解除锁定就等于重新打开它。"
+msgstr "When you turn off a modern menu in the Common scenes, MenuStage adds it here. Unblocking turns it back on."
+
+msgid "解除锁定"
+msgstr "Unblock"
+
+msgid "添加右键拖拽扩展"
+msgstr "Add right-drag extension"
+
+msgid "锁定 GUID"
+msgstr "Block GUID"
+
+msgid "填写扩展的 GUID，可以在真实菜单里选中扩展后点“复制 GUID”得到。"
+msgstr "Enter the extension's GUID. You can get it by selecting the extension in the real menu and clicking \"Copy GUID\"."
+
+msgid "锁定后，资源管理器在任何地方都不再加载这个扩展，重启资源管理器后生效。"
+msgstr "Once blocked, File Explorer won't load this extension anywhere. Takes effect after restarting File Explorer."
+
+msgid "已是最新版"
+msgstr "You're up to date"
+
+msgid "检查更新失败：{}"
+msgstr "Couldn't check for updates: {}"
+
+msgid "这个版本没有提供可直接替换的程序，已打开发布页"
+msgstr "This release has no program file to replace automatically. The release page has been opened"
+
+msgid "更新到 {}？"
+msgstr "Update to {}?"
+
+msgid "会下载新版程序并替换当前程序，完成后自动重新打开。下载期间可以继续使用。"
+msgstr "The new version will be downloaded and will replace this program, which then reopens automatically. You can keep working while it downloads."
+
+msgid "更新"
+msgstr "Update"
+
+msgid "更新失败：{}"
+msgstr "Update failed: {}"
+
+msgid "正在下载 {}，完成后会自动重新打开…"
+msgstr "Downloading {}. It will reopen automatically when done…"
+
+msgid "发现新版本 {}（当前 {}）"
+msgstr "New version {} available (current {})"
+
+msgid "更新说明"
+msgstr "Release notes"
+
+msgid "忽略此版"
+msgstr "Skip this version"
+
+msgid "自动检查更新"
+msgstr "Check for updates automatically"
+
+msgid "启动时查看 GitHub 上有没有新版本，每天最多一次"
+msgstr "Check GitHub for a new version at startup, at most once a day"
+
+msgid "正在检查更新…"
+msgstr "Checking for updates…"
+
+msgid "发现新版本 {}"
+msgstr "New version {} available"
+
+msgid "正在下载 {}…"
+msgstr "Downloading {}…"
+
+msgid "开源协议 GPL-3.0。菜单规则与名称字典来自 BluePointLilac 的 ContextMenuManager"
+msgstr "Licensed under GPL-3.0. Menu rules and name dictionaries come from BluePointLilac's ContextMenuManager"
+
+msgid "检查更新"
+msgstr "Check for updates"
+
+msgid "项目主页"
+msgstr "Project page"
+
+msgid "语言 / Language"
+msgstr "语言 / Language"
+
+msgid "系统自带的菜单文字跟随 Windows。把翻译文件放进 lang 文件夹可以新增语言"
+msgstr "Built-in Windows menu text follows Windows. Put translation files in the lang folder to add languages"
+
+msgid "lang 文件夹"
+msgstr "lang folder"
+
+msgid "刷新 DNS 缓存失败"
+msgstr "Couldn't flush the DNS cache"
+
+msgid "已刷新 DNS 缓存。"
+msgstr "DNS cache flushed."
+
+msgid "不认识的菜单命令，请在 MenuStage 里重新打开该菜单的开关"
+msgstr "Unknown menu command. Turn this menu's switch off and on again in MenuStage"
+
+msgid "剪贴板正被其他程序占用，请稍后再试"
+msgstr "The clipboard is in use by another program. Try again later"
+
+msgid "文件超过 32 MB，不适合复制到剪贴板"
+msgstr "The file is larger than 32 MB, too big for the clipboard"
+
+msgid "这不是文本文件，无法复制内容"
+msgstr "This isn't a text file, so its contents can't be copied"
+
+msgid "这是磁盘根目录或系统目录，改动权限可能让系统无法正常工作，已取消。"
+msgstr "This is a drive root or system folder. Changing its permissions could break Windows, so it was cancelled."
+
+msgid "要取得下面这个文件夹及其全部内容的所有权吗？\n\n{}\n\n管理员会获得完全控制，原来的所有者会被替换，且无法自动还原。"
+msgstr "Take ownership of this folder and everything in it?\n\n{}\n\nAdministrators will get full control. The current owner will be replaced, and this can't be undone automatically."
+
+msgid "部分内容没有处理成功，可能正被其他程序使用或受安全软件保护。"
+msgstr "Some items couldn't be processed. They may be in use or protected by security software."
+
+msgid "已取得所有权，管理员现在可以完全控制。"
+msgstr "Ownership taken. Administrators now have full control."
+
+msgid "无法为它创建快捷方式"
+msgstr "Couldn't create a shortcut for it"
+
+msgid "桌面上的同名快捷方式太多了"
+msgstr "There are too many shortcuts with the same name on the desktop"
+
+msgid "不认识的隐藏方式"
+msgstr "Unknown hiding mode"
+
+msgid "这台电脑没有这个电源计划。"
+msgstr "This PC doesn't have this power plan."
+
+msgid "没有找到壁纸文件，当前可能使用纯色背景或 Windows 聚焦。"
+msgstr "No wallpaper file found. You may be using a solid color or Windows spotlight."
+
+msgid "无法生成报告，这台电脑可能没有电池。"
+msgstr "Couldn't generate the report. This PC may not have a battery."
+
+msgid "分组数量过多"
+msgstr "Too many groups"
+
+msgid "这是自己新建的分组，系统没有对应的默认内容"
+msgstr "This is a group you created. Windows has no default contents for it"
+
+msgid "分组的两位排序编号已用完"
+msgstr "The two-digit group numbers are used up"
+
+msgid "快捷方式缺少排序编号"
+msgstr "The shortcut is missing its order number"
+
+msgid "排序编号重复"
+msgstr "Duplicate order numbers"
+
+msgid "没能读取到真实菜单"
+msgstr "Couldn't read the real menu"
+
+msgid "需要管理员权限"
+msgstr "Administrator rights are required"
+
+msgid "更新信息格式不对：{}"
+msgstr "The update information is malformed: {}"
+
+msgid "更新信息里没有版本号"
+msgstr "The update information has no version number"
+
+msgid "仓库地址不是 GitHub"
+msgstr "The repository isn't on GitHub"
+
+msgid "下载的文件不完整，请稍后重试"
+msgstr "The download is incomplete. Try again later"
+
+msgid "下载的文件校验不通过，已放弃更新"
+msgstr "The download failed verification. The update was cancelled"
+
+msgid "计算校验值失败：{}"
+msgstr "Couldn't calculate the checksum: {}"
+
+msgid "只支持 https 地址"
+msgstr "Only https addresses are supported"
+
+msgid "还没有发布任何版本"
+msgstr "No releases have been published yet"
+
+msgid "GitHub 暂时限制了查询次数，请稍后再试"
+msgstr "GitHub is temporarily limiting requests. Try again later"
+
+msgid "服务器返回了错误（{}）"
+msgstr "The server returned an error ({})"
+
+msgid "菜单读取进程路径不匹配"
+msgstr "The menu reader path doesn't match"
+
+msgid "无法通过资源管理器启动菜单读取进程：{}"
+msgstr "Couldn't start the menu reader through File Explorer: {}"
+
+msgid "等待资源管理器启动普通权限菜单读取进程超时"
+msgstr "Timed out waiting for File Explorer to start the menu reader with normal rights"
+
+msgid "无效的菜单读取环境"
+msgstr "Invalid menu reader environment"

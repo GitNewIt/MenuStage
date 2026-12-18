@@ -107,7 +107,7 @@ pub fn read(target: &Target, handlers: Vec<String>) -> io::Result<RealMenu> {
         let before = menu.handlers.len();
         let finished = run_child(&request, &mut menu, deadline)?;
         if menu.entries.is_empty() {
-            return Err(io::Error::other("没能读取到真实菜单"));
+            return Err(io::Error::other(t!("没能读取到真实菜单")));
         }
         let done = menu.handlers.len() - before;
         if finished || done >= request.handlers.len() || Instant::now() >= deadline {

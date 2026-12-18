@@ -161,16 +161,16 @@ pub fn restore(record: &Record) -> io::Result<()> {
         return if output.status.success() {
             Ok(())
         } else {
-            Err(io::Error::other("还原失败，系统拒绝写入或备份文件已损坏"))
+            Err(io::Error::other(t!("还原失败，系统拒绝写入或备份文件已损坏")))
         };
     }
     let info: Info = serde_json::from_str(&fs::read_to_string(record.file.join(INFO))?)?;
     let origin = &info.origin;
     if origin.exists() {
-        return Err(io::Error::other("原来的位置已有同名菜单，请先删除或移走它"));
+        return Err(io::Error::other(t!("原来的位置已有同名菜单，请先删除或移走它")));
     }
-    let data = record.file.join(origin.file_name().ok_or(io::Error::other("备份信息已损坏"))?);
-    let parent = origin.parent().ok_or(io::Error::other("备份信息已损坏"))?;
+    let data = record.file.join(origin.file_name().ok_or(io::Error::other(t!("备份信息已损坏")))?);
+    let parent = origin.parent().ok_or(io::Error::other(t!("备份信息已损坏")))?;
     // Win+X 的分组可能也已删除，先重建，否则系统读不到显示名
     if !parent.exists() {
         links::init_group(parent)?;
@@ -182,7 +182,7 @@ pub fn restore(record: &Record) -> io::Result<()> {
 /// 删除一条备份。只允许删除备份目录里的内容
 pub fn remove(record: &Record) -> io::Result<()> {
     if !record.file.starts_with(dir()) {
-        return Err(io::Error::other("不是备份目录中的文件"));
+        return Err(io::Error::other(t!("不是备份目录中的文件")));
     }
     if record.file.is_dir() { links::remove_dir(&record.file) } else { fs::remove_file(&record.file) }
 }
@@ -198,7 +198,7 @@ fn export(path: &str, file: &Path) -> io::Result<()> {
     if output.status.success() && file.metadata().is_ok_and(|m| m.len() > 0) {
         Ok(())
     } else {
-        Err(io::Error::other("备份导出失败，已停止操作"))
+        Err(io::Error::other(t!("备份导出失败，已停止操作")))
     }
 }
 

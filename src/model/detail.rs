@@ -13,7 +13,6 @@
 use super::{guid, reg, text};
 use crate::win32;
 use std::io::{self, Error};
-use std::sync::OnceLock;
 use winreg::RegValue;
 use winreg::enums::{REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RegType};
 
@@ -90,9 +89,20 @@ pub struct Group {
 }
 
 /// 全部分组，已按系统版本和高风险名单过滤（解析一次后缓存）
+/// 文字随界面语言变化，所以按语言缓存；切换语言时重新解析一次（旧结果很小，直接留在内存里）
 fn groups() -> &'static [Group] {
-    static GROUPS: OnceLock<Vec<Group>> = OnceLock::new();
-    GROUPS.get_or_init(|| parse(include_str!("../../assets/dic/DetailedEditDic.xml"), &os_version()))
+    static CACHE: parking_lot::Mutex<Option<(String, &'static [Group])>> = parking_lot::Mutex::new(None);
+    let lang = crate::i18n::current();
+    let mut cache = CACHE.lock();
+    if let Some((l, g)) = cache.as_ref()
+        && *l == lang
+    {
+        return g;
+    }
+    let groups: &'static [Group] =
+        Box::leak(parse(include_str!("../../assets/dic/DetailedEditDic.xml"), &os_version()).into_boxed_slice());
+    *cache = Some((lang, groups));
+    groups
 }
 
 /// 与某个扩展 GUID 对应的软件分组
@@ -145,12 +155,18 @@ fn os_matches(item: roxmltree::Node, os: &[u64]) -> bool {
     })
 }
 
-/// 没有 Culture 子元素的 Text / Tip 是中文默认文本；`@dll,-编号` 形式要从资源里取
+/// 没有 Culture 子元素的 Text / Tip 是中文默认文本，带 `<Culture>en-US</Culture>` 的是对应语言的文本。
+/// 优先取当前界面语言的，没有就用中文；`@dll,-编号` 形式要从资源里取
 fn localized(node: roxmltree::Node, tag: &str) -> Option<String> {
-    let v = node
-        .children()
-        .filter(|n| n.has_tag_name(tag))
-        .find(|n| !n.children().any(|c| c.has_tag_name("Culture")))?
+    let lang = crate::i18n::current();
+    let culture = |n: &roxmltree::Node| {
+        n.children().find(|c| c.has_tag_name("Culture")).and_then(|c| c.text()).map(str::trim).map(str::to_string)
+    };
+    let all: Vec<_> = node.children().filter(|n| n.has_tag_name(tag)).collect();
+    let v = all
+        .iter()
+        .find(|n| culture(n).is_some_and(|c| c.eq_ignore_ascii_case(&lang)))
+        .or_else(|| all.iter().find(|n| culture(n).is_none()))?
         .attribute("Value")?;
     Some(if v.starts_with('@') { text::resolve(v).unwrap_or_else(|| v.into()) } else { v.into() })
 }
@@ -188,10 +204,10 @@ fn parse(source: &str, os: &[u64]) -> Vec<Group> {
             continue;
         }
         let title = match system {
-            Some((_, title)) => title.to_string(),
+            Some((_, title)) => crate::i18n::tr(title).to_string(),
             None => localized(g, "Text")
                 .or_else(|| guids.first().and_then(|id| guid::name(id)))
-                .unwrap_or_else(|| "软件设置".into()),
+                .unwrap_or_else(|| t!("软件设置").into()),
         };
         groups.push(Group { title, system: system.is_some(), guids, options });
     }
@@ -260,12 +276,12 @@ fn parse_item(it: roxmltree::Node, base: &str, ini: bool, id: String) -> Option<
 fn encode(kind: RegType, v: &str) -> io::Result<RegValue> {
     let bytes = match kind {
         REG_DWORD => {
-            let n: i64 = v.trim().parse().map_err(|_| Error::other(format!("无效的数字：{v}")))?;
+            let n: i64 = v.trim().parse().map_err(|_| Error::other(t!("无效的数字：{}", v)))?;
             (n as u32).to_le_bytes().to_vec()
         }
         REG_BINARY => v
             .split_whitespace()
-            .map(|b| u8::from_str_radix(b, 16).map_err(|_| Error::other(format!("无效的二进制值：{v}"))))
+            .map(|b| u8::from_str_radix(b, 16).map_err(|_| Error::other(t!("无效的二进制值：{}", v))))
             .collect::<io::Result<Vec<u8>>>()?,
         // REG_SZ / REG_EXPAND_SZ：UTF-16 加结尾的 0
         _ => v.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect(),
@@ -366,19 +382,19 @@ pub fn write(o: &Opt, value: &Value) -> io::Result<()> {
         },
         (Value::Number(n), Control::Number { min, max, .. }) => {
             if !(min..=max).contains(n) {
-                return Err(Error::other(format!("请输入 {min} 到 {max} 之间的数字")));
+                return Err(Error::other(t!("请输入 {} 到 {} 之间的数字", min, max)));
             }
             set_text(o, &n.to_string())
         }
         (Value::Text(t), Control::Text) => set_text(o, t),
-        _ => Err(Error::other("选项类型不符")),
+        _ => Err(Error::other(t!("选项类型不符"))),
     }
 }
 
 /// 数字和文字项只用第一条规则
 fn set_text(o: &Opt, v: &str) -> io::Result<()> {
     match &o.store {
-        Store::Reg(rules) => write_raw(rules.first().ok_or(Error::other("规则为空"))?, &Some(v.into())),
+        Store::Reg(rules) => write_raw(rules.first().ok_or(Error::other(t!("规则为空")))?, &Some(v.into())),
         Store::Ini { file, section, key, .. } => win32::ini_set(file, section, key, Some(v)),
     }
 }
