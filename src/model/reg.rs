@@ -101,6 +101,11 @@ pub fn set_string(path: &str, name: &str, data: &str) -> io::Result<()> {
     })
 }
 
+/// 按原样写入任意类型的值（详细编辑里有二进制、可扩展字符串等）
+pub fn set_raw(path: &str, name: &str, value: &RegValue) -> io::Result<()> {
+    with_access(path, || open_write(path)?.set_raw_value(name, value))
+}
+
 pub fn set_dword(path: &str, name: &str, data: u32) -> io::Result<()> {
     with_access(path, || open_write(path)?.set_value(name, &data))
 }

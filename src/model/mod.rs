@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod config;
+pub mod detail;
 pub mod guid;
 pub mod menu;
 pub mod reg;

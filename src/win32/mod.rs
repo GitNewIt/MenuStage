@@ -292,3 +292,39 @@ mod tests {
 }
 pub mod action;
 pub mod links;
+
+/// 读 ini 文件中的一个值；不存在时返回 None
+pub fn ini_get(file: &str, section: &str, key: &str) -> Option<String> {
+    use windows::Win32::System::WindowsProgramming::GetPrivateProfileStringW;
+    // 用一个不会出现的默认值区分“值为空”和“值不存在”
+    const MISSING: &str = "\u{1}MenuStageMissing";
+    let (file, section, key, default) = (to_wide(file), to_wide(section), to_wide(key), to_wide(MISSING));
+    let mut buf = vec![0u16; 4096];
+    let n = unsafe {
+        GetPrivateProfileStringW(
+            PCWSTR(section.as_ptr()),
+            PCWSTR(key.as_ptr()),
+            PCWSTR(default.as_ptr()),
+            Some(&mut buf),
+            PCWSTR(file.as_ptr()),
+        )
+    };
+    let value = String::from_utf16_lossy(&buf[..n as usize]);
+    (value != MISSING).then_some(value)
+}
+
+/// 写 ini 文件中的一个值；None 删除该值
+pub fn ini_set(file: &str, section: &str, key: &str, value: Option<&str>) -> io::Result<()> {
+    use windows::Win32::System::WindowsProgramming::WritePrivateProfileStringW;
+    let (path, section, key) = (to_wide(file), to_wide(section), to_wide(key));
+    let value = value.map(to_wide);
+    unsafe {
+        WritePrivateProfileStringW(
+            PCWSTR(section.as_ptr()),
+            PCWSTR(key.as_ptr()),
+            value.as_ref().map_or(PCWSTR::null(), |v| PCWSTR(v.as_ptr())),
+            PCWSTR(path.as_ptr()),
+        )?
+    };
+    Ok(())
+}

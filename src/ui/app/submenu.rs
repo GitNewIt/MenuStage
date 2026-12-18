@@ -172,7 +172,7 @@ impl AppView {
                     .items_center()
                     .justify_between()
                     .child("显示整组")
-                    .child(self.item_switch("group-toggle".into(), it, cx)),
+                    .child(self.item_switch("group-toggle".into(), it, None, cx)),
             )
             .child(format!("共 {} 项", self.group_items(it).count()))
             .child(self.detail("文件夹", it.path.clone()))
@@ -292,7 +292,7 @@ impl AppView {
                     el.child(div().text_size(px(12.)).text_color(self.theme.fg_muted).child(tag))
                 })
                 .when(!special && self.page != Page::Blocked, |el| {
-                    el.child(self.item_switch(format!("sub-toggle-{i}"), it, cx))
+                    el.child(self.item_switch(format!("sub-toggle-{i}"), it, None, cx))
                 })
                 .on_click(cx.listener(move |v, _, _, cx| v.select(id.clone(), cx)));
             card = card.child(line)

@@ -15,7 +15,7 @@ use crate::model::scene::{COMMON_EXTENSIONS, Group, Sample, Scene, Subject};
 use crate::model::stage::{self, Row, Stage};
 use crate::model::{
     backup::{self, Record},
-    guid,
+    detail, guid,
     preset::{self, Entry as PresetEntry},
     uwp,
 };
@@ -47,7 +47,9 @@ struct Editor {
 }
 
 use crate::model::sub::{self, Action, Draft, Page, Toggle};
+mod options;
 mod submenu;
+use options::RuleEdit;
 use submenu::Form;
 
 /// 等待用户确认的操作
@@ -93,6 +95,9 @@ pub struct AppView {
     /// 看过的菜单。读取真实菜单要一两秒，切回来时先显示上次的结果再后台更新
     visited: Vec<(Subject, Stage)>,
     selected: Option<String>,
+    /// 真实菜单中点中的是哪一行。一个扩展可能产生好几行，选中按扩展记，高亮只给这一行；
+    /// None 或已失效时高亮该扩展的第一行
+    selected_line: Option<usize>,
     loading: bool,
     /// 加载序号：快速切换场景时丢弃过时的结果
     generation: usize,
@@ -107,6 +112,10 @@ pub struct AppView {
     backups: Vec<Record>,
     icons: IconCache,
     menu_scroll: ScrollHandle,
+    /// 当前显示的详细编辑选项的值，切换选中项、进入设置页和修改后重新读取
+    rule_values: Vec<(String, detail::Value)>,
+    /// 正在编辑的数字或文字选项
+    rule_edit: Option<RuleEdit>,
 }
 
 impl AppView {
@@ -127,6 +136,7 @@ impl AppView {
             stage: Stage::default(),
             visited: Vec::new(),
             selected: None,
+            selected_line: None,
             loading: false,
             generation: 0,
             busy: false,
@@ -138,6 +148,8 @@ impl AppView {
             backups: vec![],
             icons: IconCache::new(),
             menu_scroll: ScrollHandle::new(),
+            rule_values: vec![],
+            rule_edit: None,
         };
         view.reload(cx);
         win32::action::accept_drops(win32::window_handle(window));
@@ -267,6 +279,7 @@ impl AppView {
                 .or_else(|| self.stage.hidden.first().map(|h| h.item.clone()));
             self.editor = None;
         }
+        self.refresh_rules();
     }
 
     fn selected_item(&self) -> Option<&MenuItem> {
@@ -277,7 +290,10 @@ impl AppView {
         let panel = self.form.take().is_some() | self.presets.take().is_some();
         if panel || self.selected.as_ref() != Some(&id) {
             self.selected = Some(id);
+            self.selected_line = None;
             self.editor = None;
+            self.rule_edit = None;
+            self.refresh_rules();
             cx.notify();
         }
     }
@@ -303,6 +319,7 @@ impl AppView {
             .unwrap_or_default();
         self.subject = subject;
         self.selected = None;
+        self.selected_line = None;
         self.editor = None;
         self.ensure_selection();
         self.menu_scroll = ScrollHandle::new();
@@ -354,7 +371,10 @@ impl AppView {
             Group::Common => self.switch_scene(self.last_scene[0], cx),
             Group::FileType => self.switch_scene(self.last_scene[1], cx),
             Group::Sub => self.open_sub(self.last_sub.clone(), cx),
-            Group::Settings => self.reload_backups(cx),
+            Group::Settings => {
+                self.refresh_rules();
+                self.reload_backups(cx)
+            }
         }
         cx.notify();
     }
@@ -593,6 +613,11 @@ impl AppView {
         {
             i.enabled = on;
         }
+        if let Action::Detail(id, value) = &action
+            && let Some(v) = self.rule_values.iter_mut().find(|(i, _)| i == id)
+        {
+            v.1 = value.clone();
+        }
         if let Action::Preset(base, target, on) = &action
             && let Some(p) =
                 self.presets.iter_mut().flatten().find(|p| p.base == *base && std::ptr::eq(p.preset, *target))
@@ -614,7 +639,8 @@ impl AppView {
         // 锁定只影响之后的写入，不改变当前菜单
         let cached = matches!(page, Page::WinX | Page::New | Page::Send | Page::Open | Page::Blocked)
             && !matches!(action, Action::Toggle(Toggle::LockNew, _))
-            || matches!(action, Action::Block(_) | Action::Unblock(_));
+            || matches!(action, Action::Block(_) | Action::Unblock(_))
+            || matches!(&action, Action::Detail(id, _) if detail::find(id).is_some_and(|o| o.restart));
         let restart = cached || item.needs_explorer_restart() && matches!(action, Action::Enable(_));
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -642,6 +668,7 @@ impl AppView {
                             view.editor = None;
                         }
                         view.explorer_dirty |= restart;
+                        view.rule_edit = None;
                         view.icons.clear();
                         if let Some(message) = message {
                             view.notify_user(message, false, cx);
@@ -649,6 +676,7 @@ impl AppView {
                     }
                     Err(e) => view.notify_user(describe(&e), true, cx),
                 }
+                view.refresh_rules();
                 // 同一个菜单项可能出现在多个场景里，旧结果都不能再用
                 view.visited.clear();
                 view.reload(cx);
@@ -1120,7 +1148,7 @@ impl AppView {
         };
         let item = item.as_ref().and_then(|id| self.stage.item(id));
         let id = item.map_or_else(|| system_id(text), |i| i.id.clone());
-        let selected = self.selected.as_ref() == Some(&id);
+        let selected = self.highlighted_line() == Some(index);
         // 系统提供的位图优先。部分扩展使用自绘菜单，缺图时尝试注册的图标。
         let image = icon.clone().or_else(|| {
             let item = item?;
@@ -1150,10 +1178,27 @@ impl AppView {
             )
             .when(*submenu, |el| el.child(self.glyph("\u{E76C}", 11.0).text_color(t.fg_muted)));
         let line = match item {
-            Some(item) => line.child(self.item_switch(format!("line-switch-{index}"), item, cx)),
+            Some(item) => line.child(self.item_switch(format!("line-switch-{index}"), item, Some(index), cx)),
             None => line.child(div().text_size(px(12.0)).text_color(t.fg_muted).child("系统项")),
         };
-        line.on_click(cx.listener(move |view, _, _, cx| view.select(id.clone(), cx)))
+        line.on_click(cx.listener(move |view, _, _, cx| {
+            view.select(id.clone(), cx);
+            view.selected_line = Some(index);
+            cx.notify();
+        }))
+    }
+
+    /// 真实菜单中要高亮的那一行：点中的行仍属于选中项时用它，否则取选中项的第一行
+    fn highlighted_line(&self) -> Option<usize> {
+        let id = self.selected.as_ref()?;
+        let matches = |row: &Row| match row {
+            Row::Line { item: Some(item), .. } => item == id,
+            Row::Line { text, item: None, .. } => system_id(text) == *id,
+            _ => false,
+        };
+        self.selected_line
+            .filter(|&i| self.stage.rows.get(i).is_some_and(matches))
+            .or_else(|| self.stage.rows.iter().position(matches))
     }
 
     /// 当前不显示的菜单项，注明原因
@@ -1173,15 +1218,19 @@ impl AppView {
             .child(self.menu_icon(item, 20.0, window))
             .child(self.row_text(item.name.clone()).text_color(t.fg_muted))
             .child(div().text_size(px(12.0)).text_color(t.fg_muted).child(reason))
-            .child(self.item_switch(format!("hidden-switch-{id}"), item, cx))
+            .child(self.item_switch(format!("hidden-switch-{id}"), item, None, cx))
             .on_click(cx.listener(move |view, _, _, cx| view.select(id.clone(), cx)))
     }
 
-    fn item_switch(&self, id: String, item: &MenuItem, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// 菜单项的开关。`line` 为它在真实菜单中所在的行，拨动时同时选中这一行
+    fn item_switch(&self, id: String, item: &MenuItem, line: Option<usize>, cx: &mut Context<Self>) -> Stateful<Div> {
         let target = item.clone();
         self.switch(id.into(), item.enabled).on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
             cx.stop_propagation();
             view.select(target.id.clone(), cx);
+            if line.is_some() {
+                view.selected_line = line;
+            }
             view.request(target.clone(), Action::Enable(!target.enabled), cx);
         }))
     }
@@ -1277,6 +1326,9 @@ impl AppView {
                     .child(div().text_size(px(12.5)).text_color(t.fg_muted).child(status)),
             ),
         )
+        .children(self.related_lines(item).map(|text| {
+            div().text_size(px(12.5)).text_color(t.fg_muted).child(text)
+        }))
         .children(self.render_editor(cx))
         .child(self.detail("类型", item.kind_title().into()))
         .when_some(item.file.clone(), |el, file| el.child(self.detail("文件", file)))
@@ -1284,6 +1336,22 @@ impl AppView {
         .child(self.detail("注册表位置", item.path.clone()))
         .child(self.render_actions(item, cx))
         .when(item.is_shell(), |el| el.child(self.render_shell_options(item, cx)))
+        // 扩展对应的软件在字典里有选项时，列在最下面
+        .children(item.guid().and_then(detail::for_guid).map(|g| self.render_rule_group(g, false, cx)))
+    }
+
+    /// 同一菜单项在真实菜单里产生的其他行，提醒开关、删除会一起影响它们
+    fn related_lines(&self, item: &MenuItem) -> Option<String> {
+        let lines = self.stage.lines_of(&item.id);
+        if lines.len() < 2 {
+            return None;
+        }
+        let current = match self.highlighted_line().and_then(|i| self.stage.rows.get(i)) {
+            Some(Row::Line { text, .. }) => text.as_str(),
+            _ => "",
+        };
+        let others: Vec<&str> = lines.into_iter().filter(|l| *l != current).collect();
+        Some(format!("同一个扩展还产生了：{}。开关和删除会一起影响它们。", others.join("、")))
     }
 
     fn detail(&self, label: &'static str, value: String) -> Div {
@@ -1575,7 +1643,17 @@ impl AppView {
             .flex_1()
             .min_h(px(0.0))
             .overflow_y_scroll()
-            .child(div().w_full().p(px(20.0)).flex().flex_col().items_center().child(list).child(self.render_backups(cx)))
+            .child(
+                div()
+                    .w_full()
+                    .p(px(20.0))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(list)
+                    .children(detail::system().map(|g| self.render_rule_group(g, true, cx)))
+                    .child(self.render_backups(cx)),
+            )
     }
 
     fn render_backups(&self, cx: &mut Context<Self>) -> Div {
@@ -1743,7 +1821,15 @@ impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme;
         let content: AnyElement = if self.group == Group::Settings {
-            self.render_settings(cx).into_any_element()
+            // 设置页的资源管理器选项也可能需要重启资源管理器
+            div()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .child(self.render_settings(cx))
+                .when(self.explorer_dirty, |el| el.child(self.render_restart_bar(cx)))
+                .into_any_element()
         } else {
             div()
                 .flex_1()

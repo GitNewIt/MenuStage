@@ -2,6 +2,7 @@
 use super::{
     backup,
     menu::{self, Flag, Icon, Kind, MenuItem, Position},
+    detail,
     preset::{self, Preset},
     reg, rules,
     scene::{Scene, Subject},
@@ -62,6 +63,8 @@ pub enum Action {
     /// 把 GUID 加入 GUID 锁；按屏蔽列表里的值（或 GUID）解除锁定
     Block(String),
     Unblock(String),
+    /// 修改一个详细编辑选项（选项标识、新值）
+    Detail(String, detail::Value),
 }
 /// 子菜单的系统级开关
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -770,6 +773,10 @@ impl Page {
         // GUID 锁与所在页面无关：真实菜单的详情栏也能直接锁定扩展
         if let Action::Block(g) = a {
             return rules::block(g).map(Some);
+        }
+        if let Action::Detail(id, v) = a {
+            let opt = detail::find(id).ok_or(Error::other("选项已不存在"))?;
+            return detail::write(opt, v).map(|_| None);
         }
         if let Action::Unblock(g) = a {
             return rules::unblock(g).map(|_| None);
