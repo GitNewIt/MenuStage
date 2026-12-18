@@ -21,6 +21,8 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub enum Row {
     Separator,
+    /// 带文字的分组标题（右键拖拽页按登记位置分组），不是菜单里真实存在的行
+    Header(String),
     Line {
         text: String,
         submenu: bool,
@@ -197,6 +199,8 @@ fn hidden_reason(item: &MenuItem, items: &[MenuItem], shown: &[&str]) -> &'stati
         });
     if !item.enabled {
         "已禁用"
+    } else if matches!(item.kind, Kind::ShellEx { .. }) && item.guid().is_some_and(menu::is_blocked) {
+        "已全局锁定"
     } else if item.flags.contains(&Flag::Extended) {
         "需按住 Shift"
     } else if overridden {
@@ -245,6 +249,7 @@ mod tests {
         rows.iter()
             .map(|r| match r {
                 Row::Separator => "-".into(),
+                Row::Header(t) => format!("[{t}]"),
                 Row::Line { text, item, .. } => format!("{text}={}", item.as_deref().unwrap_or("系统")),
             })
             .collect()

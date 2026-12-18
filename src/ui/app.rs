@@ -10,7 +10,7 @@
 //! ```
 
 use crate::model::config::{Config, ThemeMode};
-use crate::model::menu::{Flag, Icon, MenuItem, Position};
+use crate::model::menu::{self, Flag, Icon, Kind, MenuItem, Position};
 use crate::model::scene::{COMMON_EXTENSIONS, Group, Sample, Scene, Subject};
 use crate::model::stage::{self, Row, Stage};
 use crate::model::{
@@ -262,7 +262,7 @@ impl AppView {
                 .find_map(|r| match r {
                     // Win+X 的组名也可以选中，但默认选第一个真正的菜单项
                     Row::Line { item, .. } => item.clone().filter(|id| !sub::is_group(id)),
-                    Row::Separator => None,
+                    Row::Separator | Row::Header(_) => None,
                 })
                 .or_else(|| self.stage.hidden.first().map(|h| h.item.clone()));
             self.editor = None;
@@ -535,6 +535,16 @@ impl AppView {
                 danger: true,
                 then: Pending::Item(Box::new(item.clone()), action.clone()),
             })
+        } else if let Action::Block(_) = action {
+            Some(Confirm {
+                title: format!("全局锁定“{}”？", item.name).into(),
+                body: "锁定后，资源管理器在任何地方都不再加载这个扩展，包括右键菜单、右键拖拽和图标叠加等，\
+                       重启资源管理器后生效。可以在“子菜单 → GUID 锁”里解除。"
+                    .into(),
+                button: "锁定".into(),
+                danger: true,
+                then: Pending::Item(Box::new(item.clone()), action.clone()),
+            })
         } else if self.page == Page::New && matches!(action, Action::Rename(_)) {
             Some(Confirm {
                 title: "修改文件类型名称？".into(),
@@ -597,11 +607,14 @@ impl AppView {
             Action::Delete => Some("已删除".to_owned()),
             Action::Add(_) | Action::Separator | Action::NewGroup => Some("已添加".to_owned()),
             Action::ResetGroup => Some("已恢复默认".to_owned()),
+            Action::Block(_) => Some("已锁定，重启资源管理器后生效".to_owned()),
+            Action::Unblock(_) => Some("已解除锁定，重启资源管理器后生效".to_owned()),
             _ => None,
         };
         // 锁定只影响之后的写入，不改变当前菜单
-        let cached = matches!(page, Page::WinX | Page::New | Page::Send | Page::Open)
-            && !matches!(action, Action::Toggle(Toggle::LockNew, _));
+        let cached = matches!(page, Page::WinX | Page::New | Page::Send | Page::Open | Page::Blocked)
+            && !matches!(action, Action::Toggle(Toggle::LockNew, _))
+            || matches!(action, Action::Block(_) | Action::Unblock(_));
         let restart = cached || item.needs_explorer_restart() && matches!(action, Action::Enable(_));
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -1003,7 +1016,9 @@ impl AppView {
             let mut card = self.card();
             for (index, row) in self.stage.rows.iter().enumerate() {
                 card = card.child(match row {
-                    Row::Separator => div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line).into_any_element(),
+                    Row::Separator | Row::Header(_) => {
+                        div().h(px(1.0)).mx(px(6.0)).my(px(4.0)).bg(t.line).into_any_element()
+                    }
                     Row::Line { .. } => self.render_line(index, row, window, cx).into_any_element(),
                 });
             }
@@ -1238,6 +1253,7 @@ impl AppView {
         let status = match (item.enabled, hidden) {
             (false, _) if item.flags.contains(&Flag::ShowDisabled) => "已禁用，右键时显示为灰色",
             (false, _) => "已禁用，右键时不会显示",
+            (true, Some("已全局锁定")) => "已启用，但被 GUID 锁屏蔽，右键时不会显示",
             (true, None) => "已启用，右键时会显示",
             (true, Some("需按住 Shift")) => "已启用，按住 Shift 再右键才会显示",
             (true, Some("已有同名项")) => "已启用，但系统优先显示了另一个同名菜单",
@@ -1373,6 +1389,21 @@ impl AppView {
                     view.notify_user(format!("已复制 {id}"), false, cx);
                 },
             )));
+        }
+        // 扩展菜单可以直接加入或移出 GUID 锁
+        if let Kind::ShellEx { guid: id } = &item.kind {
+            let target = item.clone();
+            row = row.child(if menu::is_blocked(id) {
+                let value = guid::braced(id);
+                self.button("act-unblock", "解除全局锁定").on_click(cx.listener(move |view, _, _, cx| {
+                    view.request(target.clone(), Action::Unblock(value.clone()), cx)
+                }))
+            } else {
+                let value = id.clone();
+                self.button("act-block", "全局锁定").on_click(cx.listener(move |view, _, _, cx| {
+                    view.request(target.clone(), Action::Block(value.clone()), cx)
+                }))
+            });
         }
         if item.can_delete() {
             let target = item.clone();

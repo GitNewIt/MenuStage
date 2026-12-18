@@ -1,5 +1,6 @@
 //! 子菜单导航、详情和添加表单。导航只更换 Page，保留原场景以决定命令参数。
 use super::*;
+use crate::model::rules;
 use crate::win32::links;
 struct CopyPicker {
     parent: Page,
@@ -67,6 +68,10 @@ impl AppView {
                     v.switch_subject(Subject { scene, sample: Sample::Extension(".txt") }, cx)
                 },
             )))
+        } else if self.page == Page::Drag {
+            row.child("按住右键拖动文件，松手时看到的菜单")
+        } else if self.page == Page::Blocked {
+            row.child("已锁定的扩展，资源管理器在任何地方都不会加载")
         } else {
             row.child(format!(
                 "“{}”里的菜单",
@@ -234,9 +239,28 @@ impl AppView {
             })));
         }
         for (i, row) in self.stage.rows.iter().enumerate() {
-            let Row::Line { item: Some(id), .. } = row else {
-                card = card.child(div().h(px(1.)).my(px(4.)).bg(self.theme.line));
-                continue;
+            let id = match row {
+                Row::Line { item: Some(id), .. } => id,
+                Row::Line { text, item: None, .. } => {
+                    card = card.child(self.system_line(i, text, cx));
+                    continue;
+                }
+                // 分组标题：细线后跟一行小字
+                Row::Header(text) => {
+                    card = card.child(div().h(px(1.)).my(px(4.)).bg(self.theme.line)).child(
+                        div()
+                            .px(px(8.))
+                            .pb(px(2.))
+                            .text_size(px(12.))
+                            .text_color(self.theme.fg_muted)
+                            .child(text.clone()),
+                    );
+                    continue;
+                }
+                Row::Separator => {
+                    card = card.child(div().h(px(1.)).my(px(4.)).bg(self.theme.line));
+                    continue;
+                }
             };
             let Some(it) = self.stage.item(id) else { continue };
             let special = sub::divider(it) || it.path.is_empty();
@@ -259,7 +283,17 @@ impl AppView {
                     self.row_text(it.name.clone()).when(!it.enabled, |el| el.text_color(self.theme.fg_muted)),
                 )
                 .when(it.multi, |el| el.child(self.glyph("\u{E76C}", 11.)))
-                .when(!special, |el| el.child(self.item_switch(format!("sub-toggle-{i}"), it, cx)))
+                .when(self.page == Page::Blocked, |el| {
+                    let tag = match it.kind {
+                        Kind::Packaged { .. } => "新式菜单",
+                        Kind::Shell => "格式错误",
+                        _ => "已锁定",
+                    };
+                    el.child(div().text_size(px(12.)).text_color(self.theme.fg_muted).child(tag))
+                })
+                .when(!special && self.page != Page::Blocked, |el| {
+                    el.child(self.item_switch(format!("sub-toggle-{i}"), it, cx))
+                })
                 .on_click(cx.listener(move |v, _, _, cx| v.select(id.clone(), cx)));
             card = card.child(line)
         }
@@ -268,6 +302,9 @@ impl AppView {
     pub(super) fn sub_detail(&self, it: &MenuItem, window: &Window, cx: &mut Context<Self>) -> Div {
         if sub::is_group(&it.id) {
             return self.group_detail(it, cx);
+        }
+        if matches!(self.page, Page::Drag | Page::Blocked) {
+            return self.rule_detail(it, window, cx);
         }
         let special = sub::divider(it) || it.path.is_empty();
         let mut body = div()
@@ -356,6 +393,8 @@ impl AppView {
         let title = match self.page {
             Page::New => "+ 添加格式",
             Page::Open => "+ 添加程序",
+            Page::Drag => "+ 添加扩展",
+            Page::Blocked => "+ 添加 GUID",
             _ => "+ 添加菜单",
         };
         div()
@@ -363,8 +402,15 @@ impl AppView {
             .gap(px(8.))
             .mt(px(12.))
             .child(self.button("new", title).on_click(cx.listener(|v, _, w, cx| {
+                let rule = matches!(v.page, Page::Drag | Page::Blocked);
                 let fields = [
-                    if v.page == Page::New { ".docx" } else { "名称" },
+                    if v.page == Page::New {
+                        ".docx"
+                    } else if rule {
+                        "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}"
+                    } else {
+                        "名称"
+                    },
                     if v.page == Page::New { "选择模板文件" } else { "程序路径" },
                     "参数（可选）",
                     "图标路径（可选）",
@@ -380,9 +426,18 @@ impl AppView {
                         .iter()
                         .map(|p| p.file_name().unwrap().to_string_lossy().into())
                         .collect()
+                } else if v.page == Page::Drag {
+                    rules::DRAG_SOURCES.iter().map(|(_, title)| title.to_string()).collect()
                 } else {
                     vec![]
                 };
+                // 剪贴板里正好是 GUID 时直接填上，通常是刚在别处“复制 GUID”过
+                if rule
+                    && let Some(g) =
+                        cx.read_from_clipboard().and_then(|c| c.text()).and_then(|t| guid::parse(&t))
+                {
+                    fields[0].update(cx, |input, cx| input.set_text(guid::braced(&g), false, cx));
+                }
                 fields[0].read(cx).focus_handle(cx).focus(w, cx);
                 v.editor = None;
                 v.presets = None;
@@ -655,6 +710,9 @@ impl AppView {
     }
     pub(super) fn render_form(&self, f: &Form, window: &Window, cx: &mut Context<Self>) -> Div {
         let new = self.page == Page::New;
+        if matches!(self.page, Page::Drag | Page::Blocked) {
+            return self.render_rule_form(f, cx);
+        }
         let mut body = div()
             .flex()
             .flex_col()
@@ -811,5 +869,149 @@ impl AppView {
                     },
                 ))),
         )
+    }
+
+    /// 子菜单页中的系统项：只显示，选中后详情栏说明不能开关
+    fn system_line(&self, i: usize, text: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = system_id(text);
+        self.row(format!("sub-system-{i}"), self.selected.as_ref() == Some(&id))
+            .child(div().flex_shrink_0().size(px(18.)))
+            .child(self.row_text(text.to_string()).text_color(self.theme.fg_muted))
+            .child(div().text_size(px(12.)).text_color(self.theme.fg_muted).child("系统项"))
+            .on_click(cx.listener(move |v, _, _, cx| v.select(id.clone(), cx)))
+    }
+    /// 右键拖拽扩展和 GUID 锁条目的详情
+    fn rule_detail(&self, it: &MenuItem, window: &Window, cx: &mut Context<Self>) -> Div {
+        let muted = self.theme.fg_muted;
+        let blocked = self.page == Page::Blocked;
+        let status = match (&it.kind, blocked) {
+            (Kind::Packaged { .. }, true) => "Win11 新式菜单，已禁用",
+            (Kind::Shell, true) => "屏蔽列表里的值不是有效的 GUID",
+            (_, true) => "已锁定，所有地方都不会加载",
+            (_, false) if !it.enabled => "已禁用，右键拖拽时不会显示",
+            (Kind::ShellEx { guid: g }, false) if menu::is_blocked(g) => "已启用，但被 GUID 锁屏蔽",
+            _ => "已启用",
+        };
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .text_size(px(13.))
+            .child(
+                div().flex().gap(px(12.)).child(self.menu_icon(it, 36., window)).child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(it.name.clone()))
+                        .child(div().text_size(px(12.5)).text_color(muted).child(status)),
+                ),
+            );
+        if !blocked {
+            let source = rules::drag_source(it).unwrap_or("未知");
+            return body
+                .child(self.detail("登记位置", source.into()))
+                .child(div().text_size(px(12.)).text_color(muted).child(
+                    "菜单里显示的文字由扩展自己决定，这里的名称来自 GUID 字典，可能与实际不同。",
+                ))
+                .when_some(it.file.clone(), |el, f| el.child(self.detail("文件", f)))
+                .child(self.detail("注册表位置", it.path.clone()))
+                .child(self.render_actions(it, cx));
+        }
+        let places = rules::blocked_places(&it.id);
+        body = body
+            .child(self.detail("GUID", it.id.clone()))
+            .child(self.detail("登记位置", if places.is_empty() { "无".into() } else { places.join("、") }))
+            .when_some(it.file.clone(), |el, f| el.child(self.detail("文件", f)));
+        if matches!(it.kind, Kind::Packaged { .. }) {
+            body = body.child(div().text_size(px(12.)).text_color(muted).child(
+                "在常用场景里关闭新式菜单的开关时，程序会把它写到这里。解除锁定就等于重新打开它。",
+            ));
+        }
+        let mut row = div().flex().flex_wrap().gap(px(6.));
+        if let Some(file) = it.file.clone() {
+            row = row.child(self.button("rule-file", "文件位置").on_click(move |_, _, _| win32::open_location(&file)));
+        }
+        if !it.path.is_empty() {
+            let path = it.path.clone();
+            row = row.child(self.button("rule-regedit", "注册表位置").on_click(cx.listener(move |v, _, _, cx| {
+                if let Err(e) = win32::open_regedit(&path) {
+                    v.notify_user(describe(&e), true, cx);
+                }
+            })));
+        }
+        let value = it.id.clone();
+        row = row.child(self.button("rule-copy", "复制 GUID").on_click(cx.listener(move |v, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+            v.notify_user(format!("已复制 {value}"), false, cx);
+        })));
+        let (target, value) = (it.clone(), it.id.clone());
+        row = row.child(self.primary_button("rule-unblock", "解除锁定").on_click(
+            cx.listener(move |v, _, _, cx| v.request(target.clone(), Action::Unblock(value.clone()), cx)),
+        ));
+        body.child(row)
+    }
+    /// 右键拖拽“添加扩展”、GUID 锁“添加 GUID”共用的表单：只填 GUID，拖拽另选登记位置
+    fn render_rule_form(&self, f: &Form, cx: &mut Context<Self>) -> Div {
+        let drag = self.page == Page::Drag;
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(9.))
+            .text_size(px(13.))
+            .child(div().text_size(px(17.)).child(if drag { "添加右键拖拽扩展" } else { "锁定 GUID" }))
+            .child(div().text_size(px(12.)).text_color(self.theme.fg_muted).child(if drag {
+                "填写扩展的 GUID，可以在真实菜单里选中扩展后点“复制 GUID”得到。"
+            } else {
+                "锁定后，资源管理器在任何地方都不再加载这个扩展，重启资源管理器后生效。"
+            }));
+        if drag {
+            let mut groups = div().flex().flex_wrap().gap(px(4.));
+            for (i, g) in f.groups.iter().enumerate() {
+                groups = groups.child(
+                    self.button(format!("source-{i}"), g.clone())
+                        .when(f.group == i, |el| el.text_color(self.theme.accent))
+                        .on_click(cx.listener(move |v, _, _, cx| {
+                            if let Some(f) = &mut v.form {
+                                f.group = i
+                            }
+                            cx.notify()
+                        })),
+                )
+            }
+            body = body.child("登记位置").child(groups);
+        }
+        body.child("GUID")
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .h(px(34.))
+                    .px(px(8.))
+                    .bg(self.theme.card)
+                    .rounded(px(5.))
+                    .border_1()
+                    .border_color(self.theme.line)
+                    .child(f.fields[0].clone()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(self.button("cancel-add", "取消").on_click(cx.listener(|v, _, _, cx| {
+                        v.form = None;
+                        cx.notify()
+                    })))
+                    .child(self.primary_button("submit-add", if drag { "添加" } else { "锁定" }).on_click(
+                        cx.listener(|v, _, _, cx| {
+                            let Some(f) = &v.form else { return };
+                            let d = Draft {
+                                name: f.fields[0].read(cx).text().trim().to_string(),
+                                group: f.groups.get(f.group).cloned().unwrap_or_default(),
+                                ..Default::default()
+                            };
+                            v.request(sub::placeholder(), Action::Add(d), cx)
+                        }),
+                    )),
+            )
     }
 }

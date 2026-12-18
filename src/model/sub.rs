@@ -3,7 +3,7 @@ use super::{
     backup,
     menu::{self, Flag, Icon, Kind, MenuItem, Position},
     preset::{self, Preset},
-    reg,
+    reg, rules,
     scene::{Scene, Subject},
     stage::{Row, Stage},
     text,
@@ -29,6 +29,10 @@ pub enum Page {
     Send,
     Open,
     WinX,
+    /// 右键拖拽菜单
+    Drag,
+    /// GUID 锁（屏蔽列表）
+    Blocked,
     /// 私有菜单存 shell 路径，共享菜单存引用列表所属的父项。
     Private(String),
     Shared(String),
@@ -55,6 +59,9 @@ pub enum Action {
     Toggle(Toggle, bool),
     /// 打开或关闭一个常用菜单，字段依次为注册表位置、菜单、开关
     Preset(String, &'static Preset, bool),
+    /// 把 GUID 加入 GUID 锁；按屏蔽列表里的值（或 GUID）解除锁定
+    Block(String),
+    Unblock(String),
 }
 /// 子菜单的系统级开关
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,11 +145,13 @@ pub struct Draft {
     pub group: String,
 }
 impl Page {
-    pub const TABS: [(Page, &'static str, &'static str); 4] = [
+    pub const TABS: [(Page, &'static str, &'static str); 6] = [
         (Self::New, "新建", "\u{E710}"),
         (Self::Send, "发送到", "\u{E724}"),
         (Self::Open, "打开方式", "\u{E8E5}"),
         (Self::WinX, "Win+X", "\u{E700}"),
+        (Self::Drag, "右键拖拽", "\u{E7C2}"),
+        (Self::Blocked, "GUID 锁", "\u{E72E}"),
     ];
     pub fn tree(&self) -> bool {
         matches!(self, Self::Private(_) | Self::Shared(_))
@@ -165,6 +174,9 @@ impl Page {
         let mut run_as = vec![];
         match self {
             Self::Root => unreachable!(),
+            // 这两页的行（系统项、分组标题）不是由菜单项逐一生成的，单独整理
+            Self::Drag => return Ok(rules::load_drag()),
+            Self::Blocked => return Ok(rules::load_blocked()),
             Self::Private(base) => {
                 for n in reg::sub_keys(base) {
                     let p = format!(r"{base}\{n}");
@@ -529,6 +541,12 @@ fn add_link(d: &Draft, winx: bool) -> io::Result<String> {
 }
 impl Page {
     fn add(&self, subject: &Subject, d: &Draft, sep: bool) -> io::Result<String> {
+        // 这两页只填 GUID，由 rules 自己校验
+        match self {
+            Self::Drag => return rules::add_drag(&d.name, &d.group),
+            Self::Blocked => return rules::block(&d.name),
+            _ => {}
+        }
         if !sep && d.name.trim().is_empty() {
             return Err(Error::other("请填写名称或扩展名"));
         }
@@ -748,6 +766,13 @@ impl Page {
         }
         if let Action::Preset(base, p, on) = a {
             return preset::set(base, p, *on, auto);
+        }
+        // GUID 锁与所在页面无关：真实菜单的详情栏也能直接锁定扩展
+        if let Action::Block(g) = a {
+            return rules::block(g).map(Some);
+        }
+        if let Action::Unblock(g) = a {
+            return rules::unblock(g).map(|_| None);
         }
         if let Action::Toggle(t, on) = a {
             return t.set(*on).map(|_| None);

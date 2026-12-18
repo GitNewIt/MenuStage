@@ -11,15 +11,15 @@ use crate::model::scene::{Scene, Subject};
 use crate::model::{backup, guid, reg, text, uwp};
 use std::io;
 
-const HANDLERS: &str = "ContextMenuHandlers";
-const HANDLERS_OFF: &str = "-ContextMenuHandlers";
+/// 右键菜单扩展的登记位置；右键拖拽扩展登记在 `DragDropHandlers`。禁用时都是在项名前加 `-`
+pub(super) const HANDLERS: &str = "ContextMenuHandlers";
 /// 快捷方式“打开”功能对应的扩展，禁用后所有快捷方式都会打不开
 const LNK_OPEN_GUID: &str = "00021401-0000-0000-c000-000000000046";
 /// 一个不存在的系统功能编号：系统查不到该功能，便会隐藏菜单项（Win10 1703 起有效）
 const HIDE_VELOCITY_ID: u32 = 0x639bc8;
 const POLICY: &str = r"Microsoft\Windows\CurrentVersion\Policies\Explorer";
-/// 屏蔽列表，系统级与用户级两处都写
-const BLOCKED: [&str; 2] = [
+/// 屏蔽列表（GUID 锁），系统级与用户级两处都写
+pub(super) const BLOCKED: [&str; 2] = [
     r"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked",
     r"HKEY_CURRENT_USER\SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked",
 ];
@@ -165,7 +165,7 @@ pub fn load(subject: &Subject) -> Vec<MenuItem> {
     let mut items = Vec::new();
     for path in subject.sources() {
         items.extend(load_shell(&format!(r"{path}\shell")));
-        items.extend(load_shell_ex(&format!(r"{path}\ShellEx")));
+        items.extend(load_handlers(&format!(r"{path}\ShellEx"), HANDLERS));
     }
     load_packaged(&subject.packaged_types(), &mut items);
     items.extend(load_policy(subject.scene));
@@ -271,9 +271,11 @@ fn shell_enabled(path: &str) -> bool {
         && !hidden_by_command_flags(path)
 }
 
-fn load_shell_ex(shell_ex: &str) -> Vec<MenuItem> {
+/// 读取 `shell_ex` 下某类扩展（`part` 为 ContextMenuHandlers 或 DragDropHandlers），启用的和禁用的都列出
+pub(super) fn load_handlers(shell_ex: &str, part: &str) -> Vec<MenuItem> {
     let mut items: Vec<MenuItem> = Vec::new();
-    for (part, enabled) in [(HANDLERS, true), (HANDLERS_OFF, false)] {
+    let off = format!("-{part}");
+    for (part, enabled) in [(part, true), (off.as_str(), false)] {
         for key in reg::sub_keys(&format!(r"{shell_ex}\{part}")) {
             let path = format!(r"{shell_ex}\{part}\{key}");
             let id = format!(r"{shell_ex}\{}", key.to_lowercase());
@@ -345,7 +347,8 @@ fn load_packaged(types: &[String], items: &mut Vec<MenuItem>) {
     }
 }
 
-fn is_blocked(id: &str) -> bool {
+/// 该 GUID 是否在屏蔽列表（GUID 锁）里
+pub fn is_blocked(id: &str) -> bool {
     BLOCKED.iter().any(|p| reg::has_value(p, &guid::braced(id)))
 }
 
@@ -403,7 +406,7 @@ pub fn set_enabled(item: &MenuItem, enabled: bool) -> io::Result<()> {
         Kind::ShellEx { .. } => {
             let target = counterpart(&item.path);
             // 列表里看到的状态可能已过时，目标状态已达成就不再移动
-            let currently = reg::key_name(reg::parent(&item.path)).eq_ignore_ascii_case(HANDLERS);
+            let currently = !reg::key_name(reg::parent(&item.path)).starts_with('-');
             if currently == enabled {
                 return Ok(());
             }
@@ -465,15 +468,14 @@ fn set_shell_enabled(path: &str, enabled: bool) -> io::Result<()> {
     reg::set_string(path, "ProgrammaticAccessOnly", "")
 }
 
-/// ShellEx 项在另一种状态下的路径
+/// ShellEx 项在另一种状态下的路径：父项名前有 `-` 的去掉，没有的加上
 fn counterpart(path: &str) -> String {
-    let parent = reg::parent(path);
-    let other = if reg::key_name(parent).eq_ignore_ascii_case(HANDLERS) {
-        HANDLERS_OFF
-    } else {
-        HANDLERS
+    let parent = reg::key_name(reg::parent(path));
+    let other = match parent.strip_prefix('-') {
+        Some(on) => on.to_string(),
+        None => format!("-{parent}"),
     };
-    format!(r"{}\{other}\{}", reg::parent(parent), reg::key_name(path))
+    format!(r"{}\{other}\{}", reg::parent(reg::parent(path)), reg::key_name(path))
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -641,16 +643,16 @@ mod tests {
             reg::set_string(&key, "", "{11111111-2222-3333-4444-555555555555}").unwrap();
             reg::set_string(&format!(r"{key}\Sub"), "keep", "me").unwrap();
         }
-        let before = load_shell_ex(&shell_ex);
+        let before = load_handlers(&shell_ex, HANDLERS);
         set_enabled(&before[0], false).unwrap();
-        let after = load_shell_ex(&shell_ex);
+        let after = load_handlers(&shell_ex, HANDLERS);
         // 顺序与标识不变，只有状态变化
         assert_eq!(after.iter().map(|i| &i.id).collect::<Vec<_>>(), before.iter().map(|i| &i.id).collect::<Vec<_>>());
         assert_eq!((after[0].enabled, after[1].enabled), (false, true));
         assert!(!reg::exists(&before[0].path));
         assert_eq!(reg::get_string(&format!(r"{}\Sub", after[0].path), "keep").as_deref(), Some("me"));
         set_enabled(&after[0], true).unwrap();
-        assert!(load_shell_ex(&shell_ex)[0].enabled);
+        assert!(load_handlers(&shell_ex, HANDLERS)[0].enabled);
     }
 
     #[test]

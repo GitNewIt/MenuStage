@@ -5,6 +5,7 @@ pub mod config;
 pub mod guid;
 pub mod menu;
 pub mod reg;
+pub mod rules;
 pub mod scene;
 pub mod stage;
 pub mod text;
